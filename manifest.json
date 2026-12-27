@@ -1,0 +1,10 @@
+{
+  "name": "Kalanjali Fashion Designer Management App",
+  "short_name": "Kalanjali",
+  "description": "Fast boutique order intake, digital measurements, tailor workflow, and WhatsApp billing.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FAF8F4",
+  "theme_color": "#0E3B2C",
+  "icons": []
+}

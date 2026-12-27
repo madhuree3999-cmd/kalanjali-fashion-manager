@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kalanjali Fashion Designer — Boutique Management App</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0E3B2C" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+
+  <!-- PIN Login Screen -->
+  <div id="login-screen" class="login-screen">
+    <div class="login-card">
+      <div class="login-emblem">K</div>
+      <h1 class="serif">Kalanjali Fashion Designer</h1>
+      <p class="sub">Enter your Staff PIN to open the Boutique App</p>
+      <form id="login-form">
+        <input id="pin-input" class="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••" required autofocus />
+        <button type="submit" class="btn btn-primary" style="width:100%; padding:12px;">Unlock Dashboard</button>
+      </form>
+      <div id="login-error" style="color:#B9382C; font-size:12.5px; margin-top:10px;"></div>
+      <div class="demo-pins">
+        <strong>Default PINs (editable in Google Sheets Staff tab):</strong>
+        Owner: <code>1234</code> &nbsp;•&nbsp; Front Desk: <code>2222</code> &nbsp;•&nbsp; Tailor: <code>3333</code>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Application Shell -->
+  <div id="app-shell" class="app-shell" style="display:none;">
+    <aside id="sidebar" class="sidebar">
+      <div class="brand-box">
+        <div class="brand-crest">K</div>
+        <div class="brand-title">KALANJALI</div>
+        <div class="brand-sub">Fashion Designer</div>
+        <span class="brand-pill">MANAGEMENT APP</span>
+      </div>
+
+      <nav class="nav-list" id="nav-list">
+        <button class="nav-item active" data-view="dashboard"><span>📊</span> Dashboard</button>
+        <button class="nav-item" data-view="quick-order" data-roles="owner,front_desk"><span>➕</span> Quick Order</button>
+        <button class="nav-item" data-view="customers" data-roles="owner,front_desk"><span>👥</span> Customers</button>
+        <button class="nav-item" data-view="board"><span>🧵</span> Production Board</button>
+        <button class="nav-item" data-view="tailors"><span>✂️</span> Tailors & Wages</button>
+        <button class="nav-item" data-view="payments" data-roles="owner"><span>💳</span> Payments & Reports</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div>
+            <div class="user-name" id="sidebar-user-name">Admin / Owner</div>
+            <div class="user-role" id="sidebar-user-role">OWNER</div>
+          </div>
+          <button id="logout-btn" class="btn btn-sm" style="background:rgba(255,255,255,0.12); color:#FFF;" title="Switch Staff">Exit</button>
+        </div>
+        <button id="sidebar-quick-btn" class="btn-gold-full">⚡ Quick Order Intake</button>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menu-toggle" class="menu-toggle" aria-label="Menu">☰</button>
+          <div class="topbar-title">
+            <h2 id="header-boutique-name">Kalanjali Fashion Designer</h2>
+            <p id="header-date"></p>
+          </div>
+        </div>
+
+        <div class="search-box">
+          <span class="icon">🔍</span>
+          <input id="global-search" type="text" placeholder="Search customer, order ID, phone number..." />
+        </div>
+
+        <div class="topbar-right">
+          <select id="lang-select" class="btn btn-outline btn-sm" title="Tailor Language">
+            <option value="en">EN</option>
+            <option value="te">తెలుగు</option>
+            <option value="hi">हिन्दी</option>
+          </select>
+          <button id="sync-status-btn" class="sync-pill local" title="Configure Google Sheets & Drive Sync">
+            <span class="dot"></span>
+            <span id="sync-status-text">Local Preview Mode</span>
+          </button>
+          <button id="refresh-btn" class="btn btn-outline btn-sm" title="Sync latest data">🔄 Sync</button>
+        </div>
+      </header>
+
+      <main id="page-body" class="page-body"></main>
+    </div>
+  </div>
+
+  <!-- Settings / Google Sheets Connection Modal -->
+  <div id="settings-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="card-header">
+        <h3>Google Sheets & Drive Sync Settings</h3>
+        <button class="btn btn-outline btn-sm" id="close-settings-btn">✕</button>
+      </div>
+      <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">
+        Paste your deployed <strong>Google Apps Script Web App URL</strong> below to sync orders, measurements, and Google Drive photos across all phones and PCs for free.
+      </p>
+      <div class="field" style="margin-bottom:14px;">
+        <label>Google Apps Script Web App URL</label>
+        <input id="settings-api-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
+        <button id="test-connect-btn" class="btn btn-outline">Test Connection</button>
+        <button id="save-settings-btn" class="btn btn-primary">Save & Sync Now</button>
+        <button id="reset-demo-btn" class="btn btn-danger">Reset Local Demo Data</button>
+      </div>
+      <div id="settings-feedback" style="font-size:13px;"></div>
+    </div>
+  </div>
+
+  <!-- Photo Lightbox Modal -->
+  <div id="lightbox-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:720px; text-align:center;">
+      <div class="card-header">
+        <h3>Garment / Fabric Reference Photo</h3>
+        <button class="btn btn-outline btn-sm" id="close-lightbox-btn">✕ Close</button>
+      </div>
+      <img id="lightbox-img" src="" alt="Garment Reference" style="max-width:100%; max-height:70vh; border-radius:10px;" />
+    </div>
+  </div>
+
+  <!-- Printable Tailor Job Slip -->
+  <div id="print-slip-area"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
