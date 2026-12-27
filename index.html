@@ -43,13 +43,13 @@
       </div>
 
       <nav class="nav-list">
-        <button class="nav-item active" data-view="dashboard">📊 Dashboard</button>
-        <button class="nav-item" data-view="quick-order" data-roles="owner,front_desk">➕ New Order</button>
-        <button class="nav-item" data-view="board">🧵 Production Board</button>
-        <button class="nav-item" data-view="customers" data-roles="owner,front_desk">👥 Customers</button>
-        <button class="nav-item" data-view="catalog" data-roles="owner,front_desk">🏷️ Products & Add-ons</button>
-        <button class="nav-item" data-view="employees">🧑‍🤝‍🧑 Employees & Wages</button>
-        <button class="nav-item" data-view="finances" data-roles="owner">💰 Finances</button>
+        <button class="nav-item active" data-view="dashboard"><span>📊 Dashboard</span><span id="badge-dash-approvals" class="nav-badge" style="display:none;">0</span></button>
+        <button class="nav-item" data-view="quick-order" data-roles="owner,front_desk"><span>➕ New Order</span></button>
+        <button class="nav-item" data-view="board"><span>🧵 Production Board</span><span id="badge-board-ready" class="nav-badge" style="display:none;">0</span></button>
+        <button class="nav-item" data-view="customers" data-roles="owner,front_desk"><span>👥 Customers</span></button>
+        <button class="nav-item" data-view="catalog" data-roles="owner,front_desk"><span>🏷️ Products & Add-ons</span></button>
+        <button class="nav-item" data-view="employees"><span>🧑‍🤝‍🧑 Employees & Wages</span><span id="badge-emp-att" class="nav-badge" style="display:none;">0</span></button>
+        <button class="nav-item" data-view="finances" data-roles="owner"><span>💰 Finances</span></button>
       </nav>
 
       <div class="sidebar-footer">
@@ -88,21 +88,24 @@
           </select>
           <button id="sync-status-btn" class="sync-pill local" title="Configure Google Sheets & Drive Sync">
             <span class="dot"></span>
-            <span id="sync-status-text">Local Preview</span>
+            <span id="sync-status-text">Local Mode</span>
           </button>
           <button id="refresh-btn" class="btn btn-outline btn-sm">🔄 Sync</button>
         </div>
       </header>
 
+      <!-- Employee-Only Daily Check-In / Check-Out Bar -->
+      <div id="emp-attendance-bar" class="emp-attendance-bar" style="display:none;"></div>
+
       <main id="page-body" class="page-body"></main>
     </div>
   </div>
 
-  <!-- Master Assignment Modal -->
+  <!-- Master Assignment / Ready Photo Submission Modal -->
   <div id="assign-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
-        <h3 id="assign-modal-title">Assign Master</h3>
+        <h3 id="assign-modal-title">Action</h3>
         <button class="btn btn-outline btn-xs" id="close-assign-btn">✕</button>
       </div>
       <div id="assign-modal-body"></div>
@@ -131,7 +134,7 @@
     </div>
   </div>
 
-  <!-- Connection Setup / Settings Modal (Accessible even from Login Screen!) -->
+  <!-- Connection Setup & Backup Modal -->
   <div id="settings-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
@@ -139,7 +142,7 @@
         <button class="btn btn-outline btn-xs" id="close-settings-btn">✕</button>
       </div>
       <p style="font-size:12.5px; color:var(--muted); margin-bottom:12px;">
-        Paste your deployed <strong>Google Apps Script Web App URL</strong> (must end in <code>/exec</code>, with <strong>Who has access: Anyone</strong>). Leave blank to use instant Local Mode on this device.
+        Paste your deployed <strong>Google Apps Script Web App URL</strong> (must end in <code>/exec</code>, with <strong>Who has access: Anyone</strong>).
       </p>
       <div class="field">
         <label>Google Apps Script Web App URL</label>
@@ -148,7 +151,8 @@
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; margin-bottom:10px;">
         <button type="button" id="test-connect-btn" class="btn btn-outline">Test Connection</button>
         <button type="button" id="save-settings-btn" class="btn btn-primary">Save URL</button>
-        <button type="button" id="use-local-btn" class="btn btn-gold">Switch to Local Mode</button>
+        <button type="button" id="download-backup-btn" class="btn btn-gold">⬇️ Download Full Backup</button>
+        <button type="button" id="use-local-btn" class="btn btn-outline">Local Mode</button>
         <button type="button" id="reset-demo-btn" class="btn btn-danger">Reset Demo Data</button>
       </div>
       <div id="settings-feedback" style="font-size:12.5px; line-height:1.5;"></div>
@@ -157,16 +161,16 @@
 
   <!-- Photo Lightbox Modal -->
   <div id="lightbox-modal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:720px; text-align:center;">
+    <div class="modal-box" style="max-width:740px; text-align:center;">
       <div class="card-header">
-        <h3>Garment / Fabric Reference Photo</h3>
+        <h3>Garment Photo Preview</h3>
         <button class="btn btn-outline btn-xs" id="close-lightbox-btn">✕</button>
       </div>
-      <img id="lightbox-img" src="" alt="Garment Photo" style="max-width:100%; max-height:70vh; border-radius:8px;" />
+      <img id="lightbox-img" src="" alt="Garment Photo" style="max-width:100%; max-height:72vh; border-radius:8px;" />
     </div>
   </div>
 
-  <!-- Printable Slip / Customer Invoice -->
+  <!-- Printable Slip / Invoice / Attendance Report -->
   <div id="print-slip-area"></div>
 
   <!-- Toast -->

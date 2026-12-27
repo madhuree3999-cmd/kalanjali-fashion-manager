@@ -29,7 +29,6 @@ window.KALANJALI_I18N = {
     Placed: "Placed",
     Cutting: "Cutting",
     Stitching: "Stitching",
-    Trial: "Trial",
     Ready: "Ready",
     Delivered: "Delivered"
   },
@@ -60,7 +59,6 @@ window.KALANJALI_I18N = {
     Placed: "ఆర్డర్ నమోదు",
     Cutting: "కటింగ్",
     Stitching: "కుట్టుపని",
-    Trial: "ట్రయల్",
     Ready: "సిద్ధంగా ఉంది",
     Delivered: "డెలివరీ అయింది"
   },
@@ -91,7 +89,6 @@ window.KALANJALI_I18N = {
     Placed: "ऑर्डर दर्ज",
     Cutting: "कटिंग",
     Stitching: "सिलाई",
-    Trial: "ट्रायल",
     Ready: "तैयार है",
     Delivered: "डिलीवर हो गया"
   }

@@ -1,23 +1,24 @@
 // =========================================================================
-// KALANJALI FASHION DESIGNER MANAGEMENT APP — GOOGLE APPS SCRIPT BACKEND v4
+// KALANJALI FASHION DESIGNER MANAGEMENT APP — GOOGLE APPS SCRIPT BACKEND v5
 // =========================================================================
-// NEW IN v4:
-//  - Unified action engine supporting BOTH Fetch POST and JSONP GET fallback
-//    (eliminates "Failed to fetch" CORS & Edge Tracking Prevention errors!)
-//  - Skips empty rows safely and handles any column order when upgrading sheets
+// NEW IN v5:
+//  - Photo-Verified Ready Approval (submitReady & reviewReady actions)
+//  - Attendance sheet for Employee Check-In / Check-Out + Owner Approval + 1-hr Lunch Deduction
+//  - Hourly Pay & Lunch Break columns safely added to Staff without touching existing PINs/data
+//  - Dual Transport (Fetch POST + JSONP GET fallback)
 //
-// SETUP / UPGRADE STEPS:
+// UPGRADE STEPS (Takes 1 Minute, Keeps All Existing Data!):
 //  1. Open your "Kalanjali_DB" Google Sheet -> Extensions -> Apps Script
 //  2. Replace all code with this file and press Ctrl+S
-//  3. Select "setupDatabase" in the toolbar and click Run (safe on existing data!)
+//  3. Select "setupDatabase" in the toolbar and click Run
 //  4. Click Deploy -> Manage deployments -> Pencil icon ->
-//       Version: New version | Execute as: Me | Who has access: Anyone -> Deploy!
+//       Version: New version | Execute as: Me | Who has access: Anyone -> Deploy
 
 const PHOTO_FOLDER_NAME = "Kalanjali_Photos";
-const CACHE_KEY_ALL = "kalanjali_all_data_v4";
+const CACHE_KEY_ALL = "kalanjali_all_data_v5";
 
 const SHEET_SCHEMAS = {
-  Staff: ["id", "name", "role", "access_level", "pin", "phone"],
+  Staff: ["id", "name", "role", "access_level", "pay_type", "hourly_rate", "lunch_break_mins", "pin", "phone"],
   Customers: ["id", "name", "phone", "address", "style_notes", "created_at"],
   Measurements: ["id", "customer_id", "garment_type", "specs_json", "fit_notes", "recorded_at"],
   Orders: [
@@ -25,10 +26,15 @@ const SHEET_SCHEMAS = {
     "garment_type", "garment_title", "items_json", "measurements_json",
     "fitting_notes", "photos_json", "cutting_master", "stitching_master",
     "cutting_wage_total", "stitching_wage_total", "stage",
+    "ready_approval", "finished_photo", "ready_note", "ready_submitted_by", "ready_submitted_at",
     "order_date", "delivery_schedule", "delivery_date", "due_time",
     "delivery_charge", "discount_type", "discount_value",
     "subtotal_products", "subtotal_addons", "total_amount",
     "advance_paid", "balance_due", "payment_status", "created_at"
+  ],
+  Attendance: [
+    "id", "employee_id", "employee_name", "date", "check_in", "check_out",
+    "lunch_mins", "gross_hours", "net_hours", "hourly_rate", "wage_earned", "status", "note"
   ],
   Alterations: ["id", "order_id", "trial_date", "notes", "resolved"],
   Payments: ["id", "order_id", "amount", "method", "note", "paid_at"],
@@ -62,16 +68,15 @@ function setupDatabase() {
     }
   });
 
-  // Keep existing Staff passwords untouched; only seed if Staff sheet is brand new
+  // Never overwrite existing staff PINs; only seed if brand new sheet
   const staffSheet = ss.getSheetByName("Staff");
   if (staffSheet.getLastRow() === 1) {
     const h = staffSheet.getRange(1, 1, 1, staffSheet.getLastColumn()).getValues()[0];
     [
-      { id: "STF-1", name: "Admin / Owner", role: "Owner", access_level: "owner", pin: "1234", phone: "" },
-      { id: "STF-2", name: "Front Desk", role: "Front Desk", access_level: "front_desk", pin: "2222", phone: "" },
-      { id: "STF-3", name: "Master Asha", role: "Cutting Master", access_level: "employee", pin: "3333", phone: "" },
-      { id: "STF-4", name: "Master Ramesh", role: "Stitching Master", access_level: "employee", pin: "4444", phone: "" },
-      { id: "STF-5", name: "Lakshmi Tailor", role: "Stitching Master", access_level: "employee", pin: "5555", phone: "" }
+      { id: "STF-1", name: "Admin / Owner", role: "Owner", access_level: "owner", pay_type: "piece_rate", hourly_rate: 0, lunch_break_mins: 60, pin: "1234", phone: "" },
+      { id: "STF-2", name: "Front Desk", role: "Front Desk", access_level: "front_desk", pay_type: "piece_rate", hourly_rate: 0, lunch_break_mins: 60, pin: "2222", phone: "" },
+      { id: "STF-3", name: "Master Ramesh", role: "Cutting Master", access_level: "employee", pay_type: "hourly", hourly_rate: 120, lunch_break_mins: 60, pin: "3333", phone: "" },
+      { id: "STF-4", name: "Master Suresh", role: "Cutting Master", access_level: "employee", pay_type: "hourly", hourly_rate: 120, lunch_break_mins: 60, pin: "4444", phone: "" }
     ].forEach(function(emp) { appendByHeaders(staffSheet, h, emp); });
   }
 
@@ -123,7 +128,7 @@ function setupDatabase() {
   }
 
   invalidateCache();
-  Logger.log("Kalanjali v4 Database & Drive ready! Folder ID: " + folderId);
+  Logger.log("Kalanjali v5 Database & Drive ready! Folder ID: " + folderId);
 }
 
 function invalidateCache() {
@@ -147,17 +152,12 @@ function setSetting(ss, key, value) {
   sh.appendRow([key, value]);
 }
 
-// Supports both standard JSON and JSONP (callback=...) to bypass browser CORS/Edge tracking blocks
 function buildResponse(obj, callbackName) {
   const json = JSON.stringify(obj);
   if (callbackName && /^[a-zA-Z0-9_$.]+$/.test(String(callbackName))) {
-    return ContentService
-      .createTextOutput(String(callbackName) + "(" + json + ");")
-      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+    return ContentService.createTextOutput(String(callbackName) + "(" + json + ");").setMimeType(ContentService.MimeType.JAVASCRIPT);
   }
-  return ContentService
-    .createTextOutput(json)
-    .setMimeType(ContentService.MimeType.JSON);
+  return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }
 
 function computePayStatus(total, paid) {
@@ -175,14 +175,18 @@ function normAccess(roleStr, accessStr) {
   return "employee";
 }
 
-// GET Handler: Connection Ping + Public Tracking + JSONP Fallback for ALL actions!
+function normPayType(roleStr, payTypeStr) {
+  if (payTypeStr === "hourly" || payTypeStr === "piece_rate") return payTypeStr;
+  return String(roleStr || "").toLowerCase().indexOf("cut") > -1 ? "hourly" : "piece_rate";
+}
+
 function doGet(e) {
   const params = (e && e.parameter) || {};
   const cb = params.callback || "";
   const action = params.action || "";
 
   if (!action || action === "ping") {
-    return buildResponse({ ok: true, app: "Kalanjali Fashion Designer Management API v4", status: "Online" }, cb);
+    return buildResponse({ ok: true, app: "Kalanjali Fashion Designer Management API v5", status: "Online" }, cb);
   }
 
   if (action === "track" && params.order) {
@@ -195,6 +199,8 @@ function doGet(e) {
     const total = Number(found.total_amount || 0);
     const paid = Number(found.advance_paid || 0);
     const bal = Math.max(0, total - paid);
+    // Notice: if stage is Stitching and ready_approval is 'pending', tracker still reports 'Stitching' until Owner/Desk accepts!
+    const publicStage = found.stage === "Trial" ? "Stitching" : (found.stage || "Placed");
     return buildResponse({
       ok: true,
       order: {
@@ -203,7 +209,7 @@ function doGet(e) {
         garment_type: found.garment_type,
         garment_title: found.garment_title,
         items: safeParse(found.items_json, []),
-        stage: found.stage,
+        stage: publicStage,
         delivery_date: formatDateCell(found.delivery_date),
         due_time: found.due_time || "",
         total_amount: total,
@@ -214,24 +220,18 @@ function doGet(e) {
     }, cb);
   }
 
-  // Execute API action via JSONP/GET fallback
-  const reqObj = {
+  return buildResponse(processRequest({
     action: action,
     pin: params.pin || "",
     role: params.role || "",
     payload: safeParse(params.payload, {})
-  };
-  return buildResponse(processRequest(reqObj), cb);
+  }), cb);
 }
 
-// POST Handler: Primary Transport
 function doPost(e) {
   let reqObj = {};
-  try {
-    reqObj = JSON.parse((e && e.postData && e.postData.contents) || "{}");
-  } catch (err) {
-    return buildResponse({ ok: false, error: "Invalid JSON request" }, "");
-  }
+  try { reqObj = JSON.parse((e && e.postData && e.postData.contents) || "{}"); }
+  catch (err) { return buildResponse({ ok: false, error: "Invalid JSON request" }, ""); }
   return buildResponse(processRequest(reqObj), "");
 }
 
@@ -257,13 +257,27 @@ function buildAllPayload(ss) {
       fitting_notes: o.fitting_notes || "", photos: safeParse(o.photos_json, []),
       cutting_master: o.cutting_master || "", stitching_master: o.stitching_master || o.assigned_tailor || "",
       cutting_wage_total: Number(o.cutting_wage_total || 0), stitching_wage_total: Number(o.stitching_wage_total || 0),
-      stage: o.stage || "Placed", order_date: formatDateCell(o.order_date),
-      delivery_schedule: o.delivery_schedule || "Custom Date", delivery_date: formatDateCell(o.delivery_date),
-      due_time: o.due_time || "", delivery_charge: Number(o.delivery_charge || 0),
-      discount_type: o.discount_type || "Fixed", discount_value: Number(o.discount_value || 0),
-      subtotal_products: Number(o.subtotal_products || 0), subtotal_addons: Number(o.subtotal_addons || 0),
-      total_amount: total, advance_paid: paid, balance_due: bal, payment_status: computePayStatus(total, paid),
-      created_at: formatDateCell(o.created_at)
+      stage: o.stage === "Trial" ? "Stitching" : (o.stage || "Placed"),
+      ready_approval: o.ready_approval || "", finished_photo: o.finished_photo || "",
+      ready_note: o.ready_note || "", ready_submitted_by: o.ready_submitted_by || "",
+      ready_submitted_at: String(o.ready_submitted_at || ""),
+      order_date: formatDateCell(o.order_date), delivery_schedule: o.delivery_schedule || "Custom Date",
+      delivery_date: formatDateCell(o.delivery_date), due_time: o.due_time || "",
+      delivery_charge: Number(o.delivery_charge || 0), discount_type: o.discount_type || "Fixed",
+      discount_value: Number(o.discount_value || 0), subtotal_products: Number(o.subtotal_products || 0),
+      subtotal_addons: Number(o.subtotal_addons || 0), total_amount: total, advance_paid: paid,
+      balance_due: bal, payment_status: computePayStatus(total, paid), created_at: formatDateCell(o.created_at)
+    };
+  }).reverse();
+
+  const attendance = readTable(ss, "Attendance").map(function(a) {
+    return {
+      id: a.id, employee_id: a.employee_id, employee_name: a.employee_name,
+      date: formatDateCell(a.date), check_in: formatTimeCell(a.check_in), check_out: formatTimeCell(a.check_out),
+      lunch_mins: a.lunch_mins !== "" && a.lunch_mins !== undefined ? Number(a.lunch_mins) : 60,
+      gross_hours: Number(a.gross_hours || 0), net_hours: Number(a.net_hours || 0),
+      hourly_rate: Number(a.hourly_rate || 0), wage_earned: Number(a.wage_earned || 0),
+      status: a.status || "completed", note: a.note || ""
     };
   }).reverse();
 
@@ -287,7 +301,7 @@ function buildAllPayload(ss) {
     return { id: a.id, name: a.name, rate: Number(a.rate || 0) };
   });
 
-  const payload = { customers, measurements, orders, alterations, payments, expenses, categories, products, addons };
+  const payload = { customers, measurements, orders, attendance, alterations, payments, expenses, categories, products, addons };
   try { const str = JSON.stringify(payload); if (str.length < 95000) cache.put(CACHE_KEY_ALL, str, 120); } catch (e) {}
   return payload;
 }
@@ -302,6 +316,9 @@ function processRequest(req) {
 
     const staffList = readTable(ss, "Staff").map(function(s) {
       s.access_level = normAccess(s.role, s.access_level);
+      s.pay_type = normPayType(s.role, s.pay_type);
+      s.hourly_rate = s.hourly_rate !== "" && s.hourly_rate !== undefined ? Number(s.hourly_rate) : (s.pay_type === "hourly" ? 100 : 0);
+      s.lunch_break_mins = s.lunch_break_mins !== "" && s.lunch_break_mins !== undefined ? Number(s.lunch_break_mins) : 60;
       return s;
     });
 
@@ -318,8 +335,16 @@ function processRequest(req) {
       const all = buildAllPayload(ss);
       const isEmp = caller.access_level === "employee";
       const safeStaff = staffList.map(function(s) {
-        return caller.access_level === "owner" ? s : { id: s.id, name: s.name, role: s.role, access_level: s.access_level, phone: s.phone };
+        return caller.access_level === "owner" ? s : {
+          id: s.id, name: s.name, role: s.role, access_level: s.access_level,
+          pay_type: s.pay_type, hourly_rate: s.id === caller.id ? s.hourly_rate : 0,
+          lunch_break_mins: s.lunch_break_mins, phone: s.phone
+        };
       });
+      const safeAttendance = isEmp
+        ? all.attendance.filter(function(a) { return a.employee_id === caller.id || a.employee_name === caller.name; })
+        : all.attendance;
+
       return {
         ok: true,
         data: {
@@ -328,6 +353,7 @@ function processRequest(req) {
           orders: isEmp
             ? all.orders.map(function(o) { return Object.assign({}, o, { total_amount: 0, advance_paid: 0, balance_due: 0, cutting_wage_total: 0, stitching_wage_total: 0 }); })
             : all.orders,
+          attendance: safeAttendance,
           alterations: all.alterations,
           payments: isEmp ? [] : all.payments,
           expenses: caller.access_level === "owner" ? all.expenses : [],
@@ -376,7 +402,8 @@ function processRequest(req) {
         measurements_json: JSON.stringify(payload.measurements || {}), fitting_notes: payload.fitting_notes || "",
         photos_json: JSON.stringify(payload.photos || []), cutting_master: "", stitching_master: "",
         cutting_wage_total: Number(payload.cutting_wage_total || 0), stitching_wage_total: Number(payload.stitching_wage_total || 0),
-        stage: "Placed", order_date: payload.order_date || today, delivery_schedule: payload.delivery_schedule || "Custom Date",
+        stage: "Placed", ready_approval: "", finished_photo: "", ready_note: "", ready_submitted_by: "", ready_submitted_at: "",
+        order_date: payload.order_date || today, delivery_schedule: payload.delivery_schedule || "Custom Date",
         delivery_date: payload.delivery_date || today, due_time: payload.due_time || "",
         delivery_charge: Number(payload.delivery_charge || 0), discount_type: payload.discount_type || "Fixed",
         discount_value: Number(payload.discount_value || 0), subtotal_products: Number(payload.subtotal_products || 0),
@@ -478,6 +505,89 @@ function processRequest(req) {
       return { ok: false, error: "Order not found" };
     }
 
+    // NEW: Tailor submits finished photo for Ready approval (or Owner/Desk directly marks Ready)
+    if (action === "submitReady") {
+      const ordSheet = ss.getSheetByName("Orders");
+      const rows = ordSheet.getDataRange().getValues();
+      const h = rows[0];
+      const canDirect = caller.access_level === "owner" || caller.access_level === "front_desk";
+      for (let i = 1; i < rows.length; i++) {
+        if (String(rows[i][0]) === String(payload.order_id)) {
+          const r = rows[i].slice();
+          const setV = function(col, val) { const idx = h.indexOf(col); if (idx > -1 && val !== undefined) r[idx] = val; };
+          setV("stage", canDirect && payload.stage === "Ready" ? "Ready" : "Stitching");
+          setV("ready_approval", canDirect && payload.stage === "Ready" ? "approved" : "pending");
+          setV("finished_photo", payload.finished_photo || "");
+          setV("ready_note", payload.ready_note || "");
+          setV("ready_submitted_by", payload.ready_submitted_by || caller.name);
+          setV("ready_submitted_at", payload.ready_submitted_at || "");
+          ordSheet.getRange(i + 1, 1, 1, h.length).setValues([r]);
+          invalidateCache();
+          return { ok: true };
+        }
+      }
+      return { ok: false, error: "Order not found" };
+    }
+
+    // NEW: Owner / Front Desk accepts or sends back a Ready photo request
+    if (action === "reviewReady") {
+      if (caller.access_level === "employee") return { ok: false, error: "Owner or Front Desk access required" };
+      const ordSheet = ss.getSheetByName("Orders");
+      const rows = ordSheet.getDataRange().getValues();
+      const h = rows[0];
+      for (let i = 1; i < rows.length; i++) {
+        if (String(rows[i][0]) === String(payload.order_id)) {
+          const r = rows[i].slice();
+          const setV = function(col, val) { const idx = h.indexOf(col); if (idx > -1 && val !== undefined) r[idx] = val; };
+          setV("stage", payload.stage || "Ready");
+          setV("ready_approval", payload.ready_approval || "approved");
+          if (payload.ready_note !== undefined) setV("ready_note", payload.ready_note);
+          ordSheet.getRange(i + 1, 1, 1, h.length).setValues([r]);
+          invalidateCache();
+          return { ok: true };
+        }
+      }
+      return { ok: false, error: "Order not found" };
+    }
+
+    // NEW: Save / Approve Employee Attendance (Check-In / Check-Out)
+    if (action === "saveAttendance") {
+      const sh = ss.getSheetByName("Attendance");
+      // Security: non-owners can only submit pending check-in / check-out for themselves!
+      const rec = Object.assign({}, payload);
+      if (caller.access_level !== "owner") {
+        rec.employee_id = caller.id;
+        rec.employee_name = caller.name;
+        if (rec.status !== "checkin_pending" && rec.status !== "checkout_pending") {
+          rec.status = rec.check_out ? "checkout_pending" : "checkin_pending";
+        }
+      }
+      upsertRowById(sh, {
+        id: rec.id || ("ATT-" + Date.now()),
+        employee_id: rec.employee_id || "",
+        employee_name: rec.employee_name || "",
+        date: rec.date || "",
+        check_in: rec.check_in || "",
+        check_out: rec.check_out || "",
+        lunch_mins: rec.lunch_mins !== undefined ? Number(rec.lunch_mins) : 60,
+        gross_hours: Number(rec.gross_hours || 0),
+        net_hours: Number(rec.net_hours || 0),
+        hourly_rate: Number(rec.hourly_rate || 0),
+        wage_earned: Number(rec.wage_earned || 0),
+        status: rec.status || "checkin_pending",
+        note: rec.note || ""
+      });
+      invalidateCache();
+      return { ok: true };
+    }
+
+    if (action === "deleteAttendance") {
+      if (caller.access_level !== "owner") return { ok: false, error: "Owner access required" };
+      deleteRowById(ss.getSheetByName("Attendance"), payload.id);
+      invalidateCache();
+      return { ok: true };
+    }
+
     if (action === "deliverAndPay") {
       if (caller.access_level === "employee") return { ok: false, error: "Not permitted" };
       const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
@@ -549,11 +659,7 @@ function processRequest(req) {
       return { ok: true };
     }
 
-    if (action === "deleteProduct") {
-      deleteRowById(ss.getSheetByName("Products"), payload.id);
-      invalidateCache();
-      return { ok: true };
-    }
+    if (action === "deleteProduct") { deleteRowById(ss.getSheetByName("Products"), payload.id); invalidateCache(); return { ok: true }; }
 
     if (action === "saveAddon") {
       upsertRowById(ss.getSheetByName("Addons"), { id: payload.id || ("ADN-" + Date.now()), name: payload.name, rate: Number(payload.rate || 0) });
@@ -561,17 +667,17 @@ function processRequest(req) {
       return { ok: true };
     }
 
-    if (action === "deleteAddon") {
-      deleteRowById(ss.getSheetByName("Addons"), payload.id);
-      invalidateCache();
-      return { ok: true };
-    }
+    if (action === "deleteAddon") { deleteRowById(ss.getSheetByName("Addons"), payload.id); invalidateCache(); return { ok: true }; }
 
     if (action === "saveStaff") {
       if (caller.access_level !== "owner") return { ok: false, error: "Owner access required" };
       upsertRowById(ss.getSheetByName("Staff"), {
         id: payload.id || ("STF-" + Date.now()), name: payload.name, role: payload.role,
-        access_level: normAccess(payload.role, payload.access_level), pin: String(payload.pin), phone: payload.phone || ""
+        access_level: normAccess(payload.role, payload.access_level),
+        pay_type: normPayType(payload.role, payload.pay_type),
+        hourly_rate: Number(payload.hourly_rate || 0),
+        lunch_break_mins: payload.lunch_break_mins !== undefined ? Number(payload.lunch_break_mins) : 60,
+        pin: String(payload.pin), phone: payload.phone || ""
       });
       invalidateCache();
       return { ok: true };
@@ -657,5 +763,11 @@ function safeParse(str, fallback) {
 function formatDateCell(val) {
   if (!val) return "";
   if (val instanceof Date) return Utilities.formatDate(val, Session.getScriptTimeZone(), "yyyy-MM-dd");
+  return String(val);
+}
+
+function formatTimeCell(val) {
+  if (!val) return "";
+  if (val instanceof Date) return Utilities.formatDate(val, Session.getScriptTimeZone(), "HH:mm");
   return String(val);
 }

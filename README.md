@@ -1,7 +1,8 @@
-# Kalanjali Fashion Designer Management App (v4 — Bulletproof Sync & Clean Login)
+# Kalanjali Fashion Designer Management App (v5)
 
-## What's Fixed in v4
-- **Eliminated `Failed to fetch` Errors:** Added Dual-Transport Cloud Sync (Fetch POST + automatic JSONP GET fallback) in both `js/api.js` and `backend/Code.gs` to bypass Microsoft Edge Tracking Prevention and browser CORS redirects.
-- **Auto-Repairs Multi-Account Google URLs:** Automatically strips `/u/0/` or `/u/1/` from Google Apps Script URLs and ignores stale cached URLs from older versions.
-- **Clean, Private Login Screen:** Removed all displayed PINs/passwords from the login screen and error messages while keeping all default PINs completely unchanged.
-- **Login-Screen Connection Setup:** Click `⚙️ Connection Setup` right on the login card to paste/test your `/exec` URL or switch to instant Local Mode without needing DevTools.
+## What's New in v5
+- **Trial Stage Removed (`Placed → Cutting → Stitching → Ready → Delivered`):** Streamlined 4-column Production Board and matching customer tracking timeline (`track.html`).
+- **Photo-Verified Ready Approval Workflow:** When a tailor clicks `Ready →`, a popup requires attaching a finished outfit photo via **Camera** or **Device Files**. The order waits in the **Owner / Front Desk Approvals Inbox**; only after clicking **Accept Ready** does the order move to `Ready` and update the public customer tracking link to `Ready for Delivery`.
+- **Hourly Wages + Employee Check-In / Check-Out Attendance:** Employees (like Cutting Masters) see a dedicated daily **Check-In / Check-Out** bar. Check-In and Check-Out requests notify the Owner for acceptance, automatically deduct the standard **1-hour lunch break** (e.g., 10 AM – 6 PM = 8h − 1h = 7 net hrs), and compute hourly wages automatically.
+- **Clickable Employee Profiles & Monthly Reports:** Click any employee card in `Employees & Wages` to inspect daily attendance logs, net work hours, monthly wage totals, previous assigned orders, and print a monthly attendance/wage slip.
+- **Stability Upgrades:** Persistent Offline Retry Queue (auto-retries failed writes when Wi-Fi returns), Pause-While-Editing Auto-Sync, and 1-Click Full JSON Backup download.

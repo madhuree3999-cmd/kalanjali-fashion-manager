@@ -62,12 +62,12 @@
     (function() {
       const CFG = window.KALANJALI_CONFIG;
       document.getElementById("shop-name").textContent = CFG.BOUTIQUE_NAME;
+      // Trial removed — directly goes from Stitching to Ready for Delivery after boutique approval
       const STAGES = [
         { id: "Placed", label: "Order Confirmed", desc: "Your measurements & fabric have been logged." },
         { id: "Cutting", label: "Master Cutting", desc: "Fabric is on the cutting table." },
-        { id: "Stitching", label: "Stitching & Craft", desc: "Our master tailor is crafting your outfit." },
-        { id: "Trial", label: "Quality Check / Trial", desc: "Final finishing & trial verification." },
-        { id: "Ready", label: "Ready for Pickup", desc: "Your outfit is pressed and ready!" },
+        { id: "Stitching", label: "Stitching & Craft", desc: "Our master tailor is crafting & finishing your outfit." },
+        { id: "Ready", label: "Ready for Delivery", desc: "Quality checked & pressed — ready for pickup/delivery!" },
         { id: "Delivered", label: "Delivered", desc: "Order handed over. Thank you!" }
       ];
 
@@ -114,7 +114,7 @@
         }
 
         if (!order) {
-          for (const key of ["kalanjali_cloud_cache_v4", "kalanjali_db_v4"]) {
+          for (const key of ["kalanjali_cloud_cache_v5", "kalanjali_db_v5"]) {
             try {
               const raw = localStorage.getItem(key);
               if (!raw) continue;
@@ -130,7 +130,9 @@
           return;
         }
 
-        const stageIdx = Math.max(0, STAGES.findIndex(s => s.id === order.stage));
+        const displayStage = order.stage === "Trial" ? "Stitching" : order.stage;
+        const stageIdx = Math.max(0, STAGES.findIndex(s => s.id === displayStage));
+        const stageLabel = displayStage === "Ready" ? "Ready for Delivery" : displayStage;
         const paid = Number(order.balance_due || 0) <= 0;
         const items = Array.isArray(order.items) && order.items.length
           ? order.items
@@ -143,7 +145,7 @@
                 <div style="font-size:11px; color:var(--muted); font-weight:700;">ORDER ID</div>
                 <div style="font-size:20px; font-weight:800; color:var(--red-dark);">${esc(order.id)}</div>
               </div>
-              <span class="badge">${esc(order.stage)}</span>
+              <span class="badge">${esc(stageLabel)}</span>
             </div>
 
             <div style="font-size:14px; margin-bottom:3px;">Namaste <strong>${esc(order.customer_name)}</strong>,</div>

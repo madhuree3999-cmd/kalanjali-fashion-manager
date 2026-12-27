@@ -1,7 +1,7 @@
 {
   "name": "Kalanjali Fashion Designer Management App",
   "short_name": "Kalanjali",
-  "description": "Royal Red & Gold boutique management app with Juvee measurements, multi-product combined billing, preset products & add-ons, employee master assignment, live customer tracking, and monthly finances.",
+  "description": "Royal Red & Gold boutique management app with photo-verified Ready approvals, hourly Check-In/Check-Out attendance, Juvee measurements, multi-product combined billing, live customer tracking, and monthly finances.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#FDFBF7",

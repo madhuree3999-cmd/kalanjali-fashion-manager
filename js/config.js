@@ -1,5 +1,5 @@
 // ============================================================
-// KALANJALI FASHION DESIGNER MANAGEMENT APP — CONFIGURATION v4
+// KALANJALI FASHION DESIGNER MANAGEMENT APP — CONFIGURATION v5
 // ============================================================
 // Paste your deployed Google Apps Script Web App URL below (must end in /exec),
 // OR configure it inside the app via "Connection Setup" on the login screen.
@@ -8,20 +8,24 @@ window.KALANJALI_CONFIG = {
   APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwU8OQTRFENMoaa8Ma_WcOv1JE_ccEZZQKLGt6h4I_xOiz5XL99YW1RsNkT-oyO_bLnBA/exec", // Example: "https://script.google.com/macros/s/AKfycb.../exec"
   BOUTIQUE_NAME: "Kalanjali Fashion Designer",
   BOUTIQUE_SUBTITLE: "Bespoke Boutique & Tailoring Studio",
-  BOUTIQUE_PHONE: "", // Optional: 10-digit shop WhatsApp number shown on customer tracker & invoices
+  BOUTIQUE_PHONE: "", // Optional: 10-digit Owner WhatsApp number for Check-In/Ready notifications & customer tracker
   BOUTIQUE_ADDRESS: "", // Optional: Shop address printed on invoices & slips
   WHATSAPP_COUNTRY_CODE: "91",
   CURRENCY: "₹",
   DAILY_CAPACITY_LIMIT: 8,
-  AUTO_REFRESH_MS: 60000,
+  DEFAULT_LUNCH_BREAK_MINS: 60, // Standard 1-hour lunch break deducted from daily shift
+  DEFAULT_CUTTING_HOURLY_RATE: 100, // Default ₹/hr for Cutting Masters (editable per employee)
+  AUTO_REFRESH_MS: 30000, // Silent background sync every 30 seconds for live approval alerts
 
-  STAGES: ["Placed", "Cutting", "Stitching", "Trial", "Ready", "Delivered"],
+  // Trial stage removed: Placed -> Cutting -> Stitching -> Ready -> Delivered
+  STAGES: ["Placed", "Cutting", "Stitching", "Ready", "Delivered"],
 
   DEFAULT_EMPLOYEE_ROLES: [
     "Owner",
     "Front Desk",
     "Cutting Master",
     "Stitching Master",
+    "Tailor",
     "Maggam / Karigar",
     "Ironing & Finishing",
     "Helper"
