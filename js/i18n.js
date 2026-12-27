@@ -1,4 +1,4 @@
-// Regional language labels for Tailor & Measurement views (English, Telugu, Hindi)
+// Regional language labels for Employees & Measurement views (English, Telugu, Hindi)
 window.KALANJALI_I18N = {
   en: {
     height: "Height",

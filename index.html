@@ -5,28 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kalanjali Fashion Designer — Boutique Management App</title>
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#0F766E" />
+  <meta name="theme-color" content="#8B1E24" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
-<body>
+<body class="scissor-cursor">
 
   <!-- PIN Login Screen -->
   <div id="login-screen" class="login-screen">
     <div class="login-card">
       <div class="login-logo">K</div>
-      <h1>Kalanjali Fashion Designer</h1>
-      <p class="sub">Enter your Staff PIN to access the Boutique Workspace</p>
+      <h1 class="serif">Kalanjali Fashion Designer</h1>
+      <p class="sub">Enter your Staff PIN to open the Royal Boutique Studio</p>
       <form id="login-form">
         <input id="pin-input" class="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••" required autofocus />
-        <button type="submit" class="btn btn-primary btn-full" style="padding:11px;">Sign In</button>
+        <button type="submit" class="btn btn-primary btn-full" style="padding:11px;">Unlock Studio</button>
       </form>
       <div id="login-error" style="color:var(--danger); font-size:12.5px; margin-top:8px;"></div>
       <div class="demo-pins">
-        <strong>Default Staff PINs (editable in Google Sheets Staff tab):</strong><br />
-        Owner: <code>1234</code> &nbsp;•&nbsp; Front Desk: <code>2222</code> &nbsp;•&nbsp; Tailor: <code>3333</code>
+        <strong>Default Staff PINs (editable in Employees & Wages):</strong><br />
+        Owner: <code>1234</code> • Front Desk: <code>2222</code><br />
+        Cutting Master (Asha): <code>3333</code> • Stitching (Ramesh): <code>4444</code>
       </div>
     </div>
   </div>
@@ -37,7 +38,7 @@
       <div class="brand-box">
         <div class="brand-badge">K</div>
         <div>
-          <div class="brand-title">Kalanjali</div>
+          <div class="brand-title">KALANJALI</div>
           <div class="brand-sub">Fashion Designer</div>
         </div>
       </div>
@@ -48,8 +49,8 @@
         <button class="nav-item" data-view="board">🧵 Production Board</button>
         <button class="nav-item" data-view="customers" data-roles="owner,front_desk">👥 Customers</button>
         <button class="nav-item" data-view="catalog" data-roles="owner,front_desk">🏷️ Products & Add-ons</button>
-        <button class="nav-item" data-view="tailors">✂️ Tailors & Wages</button>
-        <button class="nav-item" data-view="payments" data-roles="owner">💳 Billing & Reports</button>
+        <button class="nav-item" data-view="employees">🧑‍🤝‍🧑 Employees & Wages</button>
+        <button class="nav-item" data-view="finances" data-roles="owner">💰 Finances</button>
       </nav>
 
       <div class="sidebar-footer">
@@ -58,9 +59,9 @@
             <div class="user-name" id="sidebar-user-name">Admin</div>
             <div class="user-role" id="sidebar-user-role">OWNER</div>
           </div>
-          <button id="logout-btn" class="btn btn-outline btn-xs">Logout</button>
+          <button id="logout-btn" class="btn btn-xs" style="background:rgba(255,255,255,0.14); color:#FFF;">Logout</button>
         </div>
-        <button id="sidebar-quick-btn" class="btn btn-primary btn-full">⚡ + Quick Order</button>
+        <button id="sidebar-quick-btn" class="btn-gold-cta">✂️ + Quick New Order</button>
       </div>
     </aside>
 
@@ -80,7 +81,8 @@
         </div>
 
         <div class="topbar-right">
-          <select id="lang-select" class="btn btn-outline btn-sm" title="Tailor Language">
+          <button id="cursor-toggle-btn" class="btn btn-outline btn-sm" title="Toggle Fun Tailor Scissor Cursor">✂️ Scissor: ON</button>
+          <select id="lang-select" class="btn btn-outline btn-sm" title="Workshop Language">
             <option value="en">EN</option>
             <option value="te">తెలుగు</option>
             <option value="hi">हिन्दी</option>
@@ -97,7 +99,18 @@
     </div>
   </div>
 
-  <!-- Delivery & Payment Settlement Modal (Solves Delivered + Pending Billing!) -->
+  <!-- Master Assignment Modal (Triggered in Production Board on Cutting & Stitching!) -->
+  <div id="assign-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="card-header">
+        <h3 id="assign-modal-title">Assign Master</h3>
+        <button class="btn btn-outline btn-xs" id="close-assign-btn">✕</button>
+      </div>
+      <div id="assign-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Delivery & Payment Settlement Modal -->
   <div id="settle-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
@@ -108,11 +121,11 @@
     </div>
   </div>
 
-  <!-- Quick Add Category / Product / Add-on Modal -->
+  <!-- Add / Edit Category, Product, Add-on, Employee Modal -->
   <div id="quick-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
-        <h3 id="quick-modal-title">Add Item</h3>
+        <h3 id="quick-modal-title">Manage Item</h3>
         <button class="btn btn-outline btn-xs" id="close-quick-modal-btn">✕</button>
       </div>
       <div id="quick-modal-body"></div>
@@ -127,7 +140,7 @@
         <button class="btn btn-outline btn-xs" id="close-settings-btn">✕</button>
       </div>
       <p style="font-size:12.5px; color:var(--muted); margin-bottom:12px;">
-        Paste your deployed <strong>Google Apps Script Web App URL</strong> (ends in <code>/exec</code>) to sync orders, products, add-ons, tracking links, and Google Drive photos across all devices.
+        Paste your deployed <strong>Google Apps Script Web App URL</strong> (ends in <code>/exec</code>) to sync orders, employees, monthly finances, tracking links, and Google Drive photos across all devices.
       </p>
       <div class="field">
         <label>Google Apps Script Web App URL</label>
@@ -153,7 +166,7 @@
     </div>
   </div>
 
-  <!-- Printable Job Slip -->
+  <!-- Printable Slip / Customer Invoice -->
   <div id="print-slip-area"></div>
 
   <!-- Toast -->

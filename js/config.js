@@ -1,21 +1,31 @@
 // ============================================================
-// KALANJALI FASHION DESIGNER MANAGEMENT APP — CONFIGURATION
+// KALANJALI FASHION DESIGNER MANAGEMENT APP — CONFIGURATION v3
 // ============================================================
 // Paste your deployed Google Apps Script Web App URL below,
-// OR configure it inside the app under the top-right Sync badge.
+// OR configure it inside the app by clicking the top-right Sync pill.
 
 window.KALANJALI_CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwU8OQTRFENMoaa8Ma_WcOv1JE_ccEZZQKLGt6h4I_xOiz5XL99YW1RsNkT-oyO_bLnBA/exec", // Example: "https://script.google.com/macros/s/AKfycb.../exec"
+  APPS_SCRIPT_URL: "https://script.google.com/macros/library/d/1HSbEKP4dJ87mK086kvhC-UdIhkbJLVN3L5Gxu8psETmEtPDOUN8Pcd8r/3", // Example: "https://script.google.com/macros/s/AKfycb.../exec"
   BOUTIQUE_NAME: "Kalanjali Fashion Designer",
-  BOUTIQUE_SUBTITLE: "Boutique & Tailoring Workspace",
-  BOUTIQUE_PHONE: "", // Optional: 10-digit shop WhatsApp number shown on customer tracking page
-  BOUTIQUE_ADDRESS: "", // Optional: Shop address shown on customer tracking page & print slips
+  BOUTIQUE_SUBTITLE: "Bespoke Boutique & Tailoring Studio",
+  BOUTIQUE_PHONE: "", // Optional: 10-digit shop WhatsApp number shown on customer tracker & invoices
+  BOUTIQUE_ADDRESS: "", // Optional: Shop address printed on invoices & slips
   WHATSAPP_COUNTRY_CODE: "91",
   CURRENCY: "₹",
-  DAILY_CAPACITY_LIMIT: 8, // Shows a smart warning if more than 8 orders are due on the same day
-  AUTO_REFRESH_MS: 60000, // Silent background sync every 60 seconds
+  DAILY_CAPACITY_LIMIT: 8,
+  AUTO_REFRESH_MS: 60000,
 
   STAGES: ["Placed", "Cutting", "Stitching", "Trial", "Ready", "Delivered"],
+
+  DEFAULT_EMPLOYEE_ROLES: [
+    "Owner",
+    "Front Desk",
+    "Cutting Master",
+    "Stitching Master",
+    "Maggam / Karigar",
+    "Ironing & Finishing",
+    "Helper"
+  ],
 
   DELIVERY_SCHEDULES: [
     { id: "custom", label: "Custom Date", days: null, charge: 0 },
@@ -33,21 +43,23 @@ window.KALANJALI_CONFIG = {
     "Dress"
   ],
 
+  // Each preset product has a customer Fixed Rate AND preset Cutting/Stitching employee wages
+  // (Wages are used automatically in Employees & Wages / Finances — never shown on customer order forms!)
   DEFAULT_PRODUCTS: [
-    { id: "PRD-1", category: "Blouse", name: "4 Dot Blouse", rate: 600 },
-    { id: "PRD-2", category: "Blouse", name: "Lining Blouse", rate: 750 },
-    { id: "PRD-3", category: "Blouse", name: "Princess Cut Blouse", rate: 900 },
-    { id: "PRD-4", category: "Blouse", name: "Boat Neck / Designer Blouse", rate: 1100 },
-    { id: "PRD-5", category: "Blouse", name: "Maggam / Bridal Blouse", rate: 2500 },
-    { id: "PRD-6", category: "Kurti", name: "Simple Kurti", rate: 550 },
-    { id: "PRD-7", category: "Kurti", name: "Lining Kurti", rate: 750 },
-    { id: "PRD-8", category: "Kurti", name: "Anarkali Suit", rate: 1600 },
-    { id: "PRD-9", category: "Salwar", name: "Salwar Kameez (Normal)", rate: 850 },
-    { id: "PRD-10", category: "Salwar", name: "Kurti with Palazzo", rate: 1100 },
-    { id: "PRD-11", category: "Lehenga", name: "Lehenga Choli (Standard)", rate: 2500 },
-    { id: "PRD-12", category: "Lehenga", name: "Bridal Lehenga Set", rate: 4500 },
-    { id: "PRD-13", category: "Saree Services", name: "Saree Fall & Pico Only", rate: 150 },
-    { id: "PRD-14", category: "Dress", name: "Long Gown / Frock", rate: 1500 }
+    { id: "PRD-1", category: "Blouse", name: "4 Dot Blouse", rate: 600, cutting_wage: 80, stitching_wage: 180 },
+    { id: "PRD-2", category: "Blouse", name: "Lining Blouse", rate: 750, cutting_wage: 100, stitching_wage: 220 },
+    { id: "PRD-3", category: "Blouse", name: "Princess Cut Blouse", rate: 900, cutting_wage: 120, stitching_wage: 260 },
+    { id: "PRD-4", category: "Blouse", name: "Boat Neck / Designer Blouse", rate: 1100, cutting_wage: 130, stitching_wage: 320 },
+    { id: "PRD-5", category: "Blouse", name: "Maggam / Bridal Blouse", rate: 2500, cutting_wage: 200, stitching_wage: 600 },
+    { id: "PRD-6", category: "Kurti", name: "Simple Kurti", rate: 550, cutting_wage: 80, stitching_wage: 170 },
+    { id: "PRD-7", category: "Kurti", name: "Lining Kurti", rate: 750, cutting_wage: 100, stitching_wage: 230 },
+    { id: "PRD-8", category: "Kurti", name: "Anarkali Suit", rate: 1600, cutting_wage: 180, stitching_wage: 450 },
+    { id: "PRD-9", category: "Salwar", name: "Salwar Kameez (Normal)", rate: 850, cutting_wage: 110, stitching_wage: 260 },
+    { id: "PRD-10", category: "Salwar", name: "Kurti with Palazzo", rate: 1100, cutting_wage: 130, stitching_wage: 320 },
+    { id: "PRD-11", category: "Lehenga", name: "Lehenga Choli (Standard)", rate: 2500, cutting_wage: 250, stitching_wage: 650 },
+    { id: "PRD-12", category: "Lehenga", name: "Bridal Lehenga Set", rate: 4500, cutting_wage: 400, stitching_wage: 1100 },
+    { id: "PRD-13", category: "Saree Services", name: "Saree Fall & Pico Only", rate: 150, cutting_wage: 0, stitching_wage: 50 },
+    { id: "PRD-14", category: "Dress", name: "Long Gown / Frock", rate: 1500, cutting_wage: 160, stitching_wage: 420 }
   ],
 
   DEFAULT_ADDONS: [
@@ -65,7 +77,7 @@ window.KALANJALI_CONFIG = {
     { id: "ADN-12", name: "Maggam Border / Finishing", rate: 250 }
   ],
 
-  // Exact Juvee-style body measurement templates
+  // Exact Juvee-style measurement templates
   MEASUREMENT_TEMPLATES: {
     "Blouse": [
       { key: "height", label: "Height" },

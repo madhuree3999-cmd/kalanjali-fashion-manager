@@ -1,12 +1,11 @@
-# Kalanjali Fashion Designer Management App (v2)
+# Kalanjali Fashion Designer Management App (v3 — Royal Red & Gold Edition)
 
-Fast, modern, zero-cost boutique management app hosted on **GitHub Pages** and backed by **Google Sheets + Google Drive**.
-
-## What's New in v2
-- **Shareable Customer Tracking Link (`track.html`):** Every order generates a live tracking URL (`track.html?order=KAL-1001`) included in WhatsApp bills and QR codes.
-- **Exact Juvee Measurement Fields:** Height, Full Shoulder, Back/Front Neck Height, Bust Point Center, Upper & Center Chest, Waist, Sleeve Length/Round, Arm Round, Shoulder Finishing, Armhole, Cloth Normal/Model, Measurement Reference, plus `Calculate Arm Round` and `Past Measurements` loader.
-- **Custom Delivery Dates & Capacity Warnings:** Choose any custom due date & time, optional express charge, and see shop load warnings per date.
-- **Customizable Fixed-Rate Products & Add-ons:** Manage Categories, fixed-rate Products (e.g. `4 Dot Blouse — ₹600`), and fixed-rate Add-ons (`Pico`, `Fall`, `Cotton Lining`, etc.) directly inside the order screen or the `Products & Add-ons` tab.
-- **Fixed Delivered & Payment Settlement Flow:** Marking an order `Delivered` pops up an instant Bill Settlement modal (`Collect Full Balance`, `Partial Payment`, or `Deliver on Credit`), and every unpaid order—even after delivery—keeps a 1-click `₹ Pay` button.
-- **Zero-Latency Syncing:** Instant optimistic UI updates (`0 ms`), Stale-While-Revalidate local cache, single-row batch writes in Google Sheets, and Apps Script `CacheService`.
-- **Fresh Modern Teal & White Workspace Theme:** Crisp, high-visibility layout with sticky right-side billing summary and 1-click practical row actions (`Next Stage →`, `₹ Pay`, `🔗 Track`, `🖨️ Slip`, `💬 WhatsApp`).
+## Highlights in v3
+- **Royal Red & Gold Theme + Fun Golden Tailor Scissor Cursor (`✂️`):** Clean, luxurious crimson and gold workspace with a toggleable scissor mouse cursor and subtle click-snip animation.
+- **Shareable Live Customer Tracking Links (`track.html`):** Every dashboard order includes a 1-tap `🔗 Track Link` button, WhatsApp sharing, and printed QR codes.
+- **Multi-Product Combined Billing:** Stack multiple blouses, kurtis, or lehengas inside a single customer order for one unified combined bill.
+- **Juvee Body Measurements & Minimizable Add-ons:** Full 16-field Juvee blouse template, `Calculate Arm Round`, Voice Note dictation, Past Measurements loader, and a clean `− Minimize Add-ons` toggle.
+- **Production Board Master Assignment:** No master or wage clutter on New Order — transferring an order to `Cutting` prompts for the Cutting Master (e.g. Master Asha), and transferring to `Stitching` prompts for the Stitching Master.
+- **Employees & Custom Roles + Auto Preset Wages:** Add/edit employees with any custom role (Cutting Master, Stitching Master, Maggam/Karigar, Helper, or custom title) and manage preset Cutting & Stitching wages per product.
+- **Editable Preset Products & Add-ons:** Edit or add fixed-rate products and add-ons (Pico, Fall, Lining, etc.) anytime.
+- **Dedicated `💰 Finances` Tab:** Shows "This Month's Earnings" hero banner, month-by-month financial report table & chart, shop expense tracker, and 1-click pending bill settlement (even after Delivery).
