@@ -1,16 +1,12 @@
-# Kalanjali Fashion Designer Management App
+# Kalanjali Fashion Designer Management App (v2)
 
-Free, multi-device boutique order, measurement, tailor workflow, and WhatsApp billing web app hosted on **GitHub Pages** and backed by **Google Sheets + Google Drive**.
+Fast, modern, zero-cost boutique management app hosted on **GitHub Pages** and backed by **Google Sheets + Google Drive**.
 
-## Features Included
-- **Role-Based PIN Login:** Owner (`1234`), Front Desk (`2222`), and Tailor (`3333`) views.
-- **Owner Dashboard:** KPI cards, delay-risk alerts (< 48h urgent orders), live search, stage filters, and 1-tap WhatsApp actions.
-- **3-Second Quick Order Intake:** Instant repeat-customer phone lookup, garment templates (Saree Blouse, Kurti, Salwar, Lehenga, Dress), Voice Note dictation, style tags, browser-compressed Google Drive photo uploads, and auto-calculated balance.
-- **Edit Customer & Order Details:** Visual measurement edit diff highlights, historical measurement comparison, trial alteration checklist, payment ledger, and printable Tailor Job Slips.
-- **Live Production Board:** Kanban board with 1-tap stage advancement and English / Telugu / Hindi tailor language toggle.
-
-## Quick Launch Steps
-1. Create a Google Sheet named `Kalanjali_DB`.
-2. Go to **Extensions → Apps Script**, paste `backend/Code.gs`, save, run `setupDatabase()`, and **Deploy → New deployment → Web app** (`Execute as: Me`, `Who has access: Anyone`).
-3. Copy your Web App URL and paste it into `js/config.js` (`APPS_SCRIPT_URL`) — or connect directly inside the live app by clicking the top-right sync pill.
-4. Upload all files inside this folder to a GitHub repository and enable **Settings → Pages → Branch: main (/root)**.
+## What's New in v2
+- **Shareable Customer Tracking Link (`track.html`):** Every order generates a live tracking URL (`track.html?order=KAL-1001`) included in WhatsApp bills and QR codes.
+- **Exact Juvee Measurement Fields:** Height, Full Shoulder, Back/Front Neck Height, Bust Point Center, Upper & Center Chest, Waist, Sleeve Length/Round, Arm Round, Shoulder Finishing, Armhole, Cloth Normal/Model, Measurement Reference, plus `Calculate Arm Round` and `Past Measurements` loader.
+- **Custom Delivery Dates & Capacity Warnings:** Choose any custom due date & time, optional express charge, and see shop load warnings per date.
+- **Customizable Fixed-Rate Products & Add-ons:** Manage Categories, fixed-rate Products (e.g. `4 Dot Blouse — ₹600`), and fixed-rate Add-ons (`Pico`, `Fall`, `Cotton Lining`, etc.) directly inside the order screen or the `Products & Add-ons` tab.
+- **Fixed Delivered & Payment Settlement Flow:** Marking an order `Delivered` pops up an instant Bill Settlement modal (`Collect Full Balance`, `Partial Payment`, or `Deliver on Credit`), and every unpaid order—even after delivery—keeps a 1-click `₹ Pay` button.
+- **Zero-Latency Syncing:** Instant optimistic UI updates (`0 ms`), Stale-While-Revalidate local cache, single-row batch writes in Google Sheets, and Apps Script `CacheService`.
+- **Fresh Modern Teal & White Workspace Theme:** Crisp, high-visibility layout with sticky right-side billing summary and 1-click practical row actions (`Next Stage →`, `₹ Pay`, `🔗 Track`, `🖨️ Slip`, `💬 WhatsApp`).

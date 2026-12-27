@@ -1,33 +1,73 @@
 // ============================================================
-// KALANJALI FASHION DESIGNER MANAGEMENT APP - MAIN CONTROLLER
+// KALANJALI FASHION DESIGNER — MAIN APPLICATION CONTROLLER v2
 // ============================================================
 
 (function() {
   const CFG = window.KALANJALI_CONFIG;
   const API = window.KalanjaliAPI;
 
+  function todayStr(offsetDays = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return d.toISOString().split("T")[0];
+  }
+
+  function makeFreshDraft() {
+    return {
+      customer: null,
+      phone: "",
+      name: "",
+      address: "",
+      style_notes: "",
+      schedule: "custom",
+      order_date: todayStr(0),
+      delivery_date: todayStr(5),
+      due_time: "",
+      delivery_charge: 0,
+      category: "Blouse",
+      product_name: "4 Dot Blouse",
+      qty: 1,
+      rate: 600,
+      fabric_color: "#DC2626",
+      selected_addons: [],
+      item_notes: "",
+      cart_items: [],
+      measurements: {},
+      fitting_notes: "",
+      photos: [],
+      discount_type: "Fixed",
+      discount_value: 0,
+      advance_paid: 0,
+      payment_method: "UPI",
+      assigned_tailor: "Master Ramesh",
+      wage_rate: 300
+    };
+  }
+
   const state = {
     session: null,
     view: "dashboard",
     stageFilter: "All",
+    payFilter: "All",
     searchQuery: "",
     editingOrderId: null,
-    editTab: "edit", // 'edit' | 'history'
+    editTab: "edit",
     editPhotos: [],
-    quickPhotos: [],
-    quickGarment: "Saree Blouse",
-    quickTags: ["Boat Neck", "Back Hook", "Gold Piping"],
-    quickMatchedCustomer: null,
     boardTailorFilter: "All",
-    data: { customers: [], measurements: [], orders: [], alterations: [], payments: [], staff: [] },
+    draft: makeFreshDraft(),
+    data: {
+      customers: [], measurements: [], orders: [],
+      alterations: [], payments: [], staff: [],
+      categories: [...CFG.DEFAULT_CATEGORIES],
+      products: JSON.parse(JSON.stringify(CFG.DEFAULT_PRODUCTS)),
+      addons: JSON.parse(JSON.stringify(CFG.DEFAULT_ADDONS))
+    },
     refreshTimer: null
   };
 
-  // Helpers
   const $ = (id) => document.getElementById(id);
   const esc = (str) => String(str ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmtMoney = (n) => `${CFG.CURRENCY}${Number(n || 0).toLocaleString("en-IN")}`;
-  const todayStr = () => new Date().toISOString().split("T")[0];
 
   function showToast(msg) {
     const t = $("toast");
@@ -41,8 +81,29 @@
     if (!order.delivery_date) return false;
     if (!["Placed", "Cutting"].includes(order.stage)) return false;
     const due = new Date(order.delivery_date + "T23:59:59");
-    const diffHours = (due - new Date()) / (1000 * 60 * 60);
-    return diffHours <= 48;
+    return (due - new Date()) / (1000 * 60 * 60) <= 48;
+  }
+
+  function getNextStage(currentStage) {
+    const idx = CFG.STAGES.indexOf(currentStage);
+    if (idx === -1 || idx >= CFG.STAGES.length - 1) return null;
+    return CFG.STAGES[idx + 1];
+  }
+
+  function getTrackingUrl(orderId) {
+    const base = window.location.href.split("?")[0].split("#")[0];
+    const dir = base.substring(0, base.lastIndexOf("/") + 1);
+    let url = `${dir}track.html?order=${encodeURIComponent(orderId)}`;
+    const activeApi = API.getApiUrl();
+    // If user configured API URL via Settings modal instead of config.js, append it so customer phones work instantly
+    if (activeApi && !CFG.APPS_SCRIPT_URL) {
+      url += `&api=${encodeURIComponent(activeApi)}`;
+    }
+    return url;
+  }
+
+  function qrImgUrl(text) {
+    return `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(text)}`;
   }
 
   function buildWhatsAppLink(phone, message) {
@@ -52,48 +113,68 @@
   }
 
   function orderBillMessage(order) {
+    const trackLink = getTrackingUrl(order.id);
     return (
       `Namaste ${order.customer_name}!\n` +
-      `Thank you for ordering with *${CFG.BOUTIQUE_NAME}*.\n\n` +
+      `Thank you for ordering at *${CFG.BOUTIQUE_NAME}*.\n\n` +
       `*Order ID:* ${order.id}\n` +
       `*Garment:* ${order.garment_title}\n` +
-      `*Delivery Date:* ${order.delivery_date}\n` +
-      `*Total Amount:* ${fmtMoney(order.total_amount)}\n` +
-      `*Advance Paid:* ${fmtMoney(order.advance_paid)}\n` +
-      `*Balance Due:* ${fmtMoney(order.balance_due)}\n\n` +
-      `We will notify you as soon as your outfit is ready!`
+      `*Delivery Date:* ${order.delivery_date}${order.due_time ? " (" + order.due_time + ")" : ""}\n` +
+      `*Total Bill:* ${fmtMoney(order.total_amount)}\n` +
+      `*Paid:* ${fmtMoney(order.advance_paid)}\n` +
+      `*Balance Due:* ${fmtMoney(order.balance_due)} (${order.payment_status || "Pending"})\n\n` +
+      `Track your live order status here:\n${trackLink}`
     );
   }
 
   function orderReadyMessage(order) {
+    const trackLink = getTrackingUrl(order.id);
     return (
       `Namaste ${order.customer_name}!\n` +
       `Your outfit *${order.garment_title}* (Order *${order.id}*) at *${CFG.BOUTIQUE_NAME}* is *READY for pickup*!\n` +
-      (Number(order.balance_due) > 0 ? `*Balance Due:* ${fmtMoney(order.balance_due)}\n` : `*Payment Status:* Fully Paid\n`) +
-      `Looking forward to seeing you soon!`
+      (Number(order.balance_due) > 0
+        ? `*Balance Due:* ${fmtMoney(order.balance_due)}\n`
+        : `*Payment Status:* Fully Paid ✓\n`) +
+      `\nOrder Tracking Link:\n${trackLink}`
     );
   }
 
-  function updateSyncPill() {
-    const btn = $("sync-status-btn");
-    const txt = $("sync-status-text");
-    if (API.isCloudMode()) {
-      btn.classList.remove("local");
-      txt.textContent = "Synced with Google Sheets & Drive";
-    } else {
-      btn.classList.add("local");
-      txt.textContent = "Local Preview • Click to Connect Drive";
+  async function copyTrackingLink(orderId) {
+    const url = getTrackingUrl(orderId);
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(`Tracking link copied for ${orderId}!`);
+    } catch (e) {
+      window.prompt("Copy Customer Tracking Link:", url);
     }
   }
 
-  async function refreshData(silent = false) {
+  function updateSyncPill(busy = false) {
+    const btn = $("sync-status-btn");
+    const txt = $("sync-status-text");
+    btn.classList.remove("local", "busy");
+    if (busy) {
+      btn.classList.add("busy");
+      txt.textContent = "Syncing...";
+    } else if (API.isCloudMode()) {
+      txt.textContent = "Google Sheets & Drive Connected";
+    } else {
+      btn.classList.add("local");
+      txt.textContent = "Local Preview • Connect Drive";
+    }
+  }
+
+  async function syncFromCloud(silent = false) {
     if (!state.session) return;
     try {
-      state.data = await API.getAllData(state.session);
-      render();
-      if (!silent) showToast(API.isCloudMode() ? "Synced with Google Sheets" : "Local data refreshed");
+      const fresh = await API.fetchAllData(state.session);
+      if (fresh) {
+        state.data = fresh;
+        render();
+        if (!silent) showToast(API.isCloudMode() ? "Synced with Google Sheets" : "Local data refreshed");
+      }
     } catch (err) {
-      showToast("Sync error: " + err.message);
+      if (!silent) showToast("Sync error: " + err.message);
     }
   }
 
@@ -101,8 +182,7 @@
     const role = state.session ? state.session.role : "tailor";
     $("sidebar-user-name").textContent = state.session.name;
     $("sidebar-user-role").textContent = role.replace("_", " ");
-    $("sidebar-quick-btn").style.display = role === "tailor" ? "none" : "block";
-
+    $("sidebar-quick-btn").style.display = role === "tailor" ? "none" : "flex";
     document.querySelectorAll(".nav-item[data-roles]").forEach((btn) => {
       const allowed = btn.getAttribute("data-roles").split(",");
       btn.style.display = allowed.includes(role) ? "flex" : "none";
@@ -120,46 +200,241 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function handleStageChangeRequest(orderId, targetStage) {
+    const order = (state.data.orders || []).find((o) => o.id === orderId);
+    if (!order) return;
+    // If moving to Delivered and there is a pending balance, open Settlement Modal!
+    if (targetStage === "Delivered" && Number(order.balance_due) > 0 && state.session.role !== "tailor") {
+      openSettleModal(orderId, "Delivered");
+      return;
+    }
+    API.updateStageOptimistic(state.data, orderId, targetStage, state.session, (err) => showToast("Cloud sync failed: " + err.message));
+    render();
+    showToast(`${orderId} → ${targetStage}`);
+  }
+
   // ============================================================
-  // RENDERERS
+  // DELIVERY & PAYMENT SETTLEMENT MODAL
+  // ============================================================
+  function openSettleModal(orderId, targetStage = null) {
+    const o = (state.data.orders || []).find((x) => x.id === orderId);
+    if (!o) return;
+    const isDeliveryFlow = targetStage === "Delivered";
+    $("settle-title").textContent = isDeliveryFlow
+      ? `Deliver Order ${o.id} & Settle Bill`
+      : `Record Payment for Order ${o.id}`;
+
+    const bal = Number(o.balance_due) || 0;
+    $("settle-body").innerHTML = `
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:9px; padding:12px; margin-bottom:14px;">
+        <div style="font-weight:700; font-size:14px; margin-bottom:6px;">${esc(o.customer_name)} • ${esc(o.garment_title)}</div>
+        <div class="bill-row"><span>Total Order Bill</span><strong>${fmtMoney(o.total_amount)}</strong></div>
+        <div class="bill-row"><span>Already Paid</span><strong style="color:var(--success);">${fmtMoney(o.advance_paid)}</strong></div>
+        <div class="bill-row" style="font-size:15px; font-weight:800; color:var(--danger); border-top:1px solid var(--border); padding-top:6px; margin-top:4px;">
+          <span>Pending Balance Due</span><span>${fmtMoney(bal)}</span>
+        </div>
+      </div>
+
+      ${bal > 0 ? `
+        <div class="grid-2">
+          <div class="field">
+            <label>Amount Received Now (₹)</label>
+            <input id="settle-amount" type="number" min="0" max="${bal}" value="${bal}" />
+          </div>
+          <div class="field">
+            <label>Payment Method</label>
+            <select id="settle-method">
+              <option value="UPI">UPI</option>
+              <option value="Cash">Cash</option>
+              <option value="Card">Card</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Payment Note (Optional)</label>
+          <input id="settle-note" type="text" placeholder="e.g. Final delivery payment via GPay" value="${isDeliveryFlow ? "Final Delivery Payment" : "Balance Settlement"}" />
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px;">
+          <button id="settle-confirm-btn" class="btn btn-primary btn-full" style="padding:10px;">
+            ${isDeliveryFlow ? `✅ Collect Payment & Mark Delivered` : `✅ Record Payment & Update Bill`}
+          </button>
+          ${isDeliveryFlow ? `
+            <button id="settle-credit-btn" class="btn btn-outline btn-full">
+              📝 Deliver Without Payment (Keep ${fmtMoney(bal)} Pending)
+            </button>
+          ` : ""}
+        </div>
+      ` : `
+        <div style="color:var(--success); font-weight:700; margin-bottom:12px;">✓ This order is already fully paid!</div>
+        ${isDeliveryFlow ? `<button id="settle-just-deliver-btn" class="btn btn-primary btn-full">Mark Delivered</button>` : ""}
+      `}
+    `;
+
+    $("settle-modal").classList.add("open");
+
+    const confirmBtn = $("settle-confirm-btn");
+    if (confirmBtn) {
+      confirmBtn.addEventListener("click", () => {
+        const amt = Number($("settle-amount").value) || 0;
+        const method = $("settle-method").value;
+        const note = $("settle-note").value.trim();
+        API.settleAndDeliverOptimistic(state.data, {
+          order_id: o.id,
+          stage: isDeliveryFlow ? "Delivered" : o.stage,
+          payment_amount: amt,
+          payment_method: method,
+          payment_note: note
+        }, state.session, (err) => showToast("Cloud sync error: " + err.message));
+        $("settle-modal").classList.remove("open");
+        render();
+        showToast(isDeliveryFlow
+          ? `${o.id} marked Delivered & ${fmtMoney(amt)} recorded!`
+          : `Payment of ${fmtMoney(amt)} recorded for ${o.id}!`);
+      });
+    }
+
+    const creditBtn = $("settle-credit-btn");
+    if (creditBtn) {
+      creditBtn.addEventListener("click", () => {
+        API.updateStageOptimistic(state.data, o.id, "Delivered", state.session, (err) => showToast("Sync error: " + err.message));
+        $("settle-modal").classList.remove("open");
+        render();
+        showToast(`${o.id} delivered (Balance ${fmtMoney(bal)} remains pending)`);
+      });
+    }
+
+    const justDeliver = $("settle-just-deliver-btn");
+    if (justDeliver) {
+      justDeliver.addEventListener("click", () => {
+        API.updateStageOptimistic(state.data, o.id, "Delivered", state.session, (err) => showToast("Sync error: " + err.message));
+        $("settle-modal").classList.remove("open");
+        render();
+        showToast(`${o.id} marked Delivered!`);
+      });
+    }
+  }
+
+  // ============================================================
+  // QUICK ADD MODALS (Category / Product / Add-on)
+  // ============================================================
+  function openQuickAddModal(type, onSaved) {
+    const titleMap = { category: "Add Product Category", product: "Add Preset Product (Fixed Rate)", addon: "Add Preset Add-on (Fixed Rate)" };
+    $("quick-modal-title").textContent = titleMap[type];
+
+    if (type === "category") {
+      $("quick-modal-body").innerHTML = `
+        <form id="qm-form">
+          <div class="field"><label>Category Name *</label><input id="qm-cat-name" required placeholder="e.g. Half Saree, Kids Wear" /></div>
+          <button type="submit" class="btn btn-primary btn-full" style="margin-top:8px;">Save Category</button>
+        </form>
+      `;
+      $("qm-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const name = $("qm-cat-name").value.trim();
+        if (!name) return;
+        API.addCategoryOptimistic(state.data, name, state.session, (err) => showToast("Sync error: " + err.message));
+        $("quick-modal").classList.remove("open");
+        if (onSaved) onSaved(name);
+        render();
+        showToast(`Category "${name}" added!`);
+      });
+    } else if (type === "product") {
+      $("quick-modal-body").innerHTML = `
+        <form id="qm-form">
+          <div class="field">
+            <label>Category *</label>
+            <select id="qm-prod-cat">
+              ${(state.data.categories || []).map((c) => `<option value="${esc(c)}" ${c === state.draft.category ? "selected" : ""}>${esc(c)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field"><label>Product Name *</label><input id="qm-prod-name" required placeholder="e.g. 4 Dot Blouse, Maggam Blouse" /></div>
+          <div class="field"><label>Fixed Rate (₹) *</label><input id="qm-prod-rate" type="number" min="0" required placeholder="e.g. 600" /></div>
+          <button type="submit" class="btn btn-primary btn-full" style="margin-top:8px;">Save Preset Product</button>
+        </form>
+      `;
+      $("qm-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const prod = API.saveProductOptimistic(state.data, {
+          category: $("qm-prod-cat").value,
+          name: $("qm-prod-name").value.trim(),
+          rate: Number($("qm-prod-rate").value) || 0
+        }, state.session, (err) => showToast("Sync error: " + err.message));
+        $("quick-modal").classList.remove("open");
+        if (onSaved) onSaved(prod);
+        render();
+        showToast(`Product "${prod.name}" (${fmtMoney(prod.rate)}) saved!`);
+      });
+    } else if (type === "addon") {
+      $("quick-modal-body").innerHTML = `
+        <form id="qm-form">
+          <div class="field"><label>Add-on Name *</label><input id="qm-addon-name" required placeholder="e.g. Pico, Fall, Cotton Lining, Tassels" /></div>
+          <div class="field"><label>Fixed Rate (₹) *</label><input id="qm-addon-rate" type="number" min="0" required placeholder="e.g. 70" /></div>
+          <button type="submit" class="btn btn-primary btn-full" style="margin-top:8px;">Save Preset Add-on</button>
+        </form>
+      `;
+      $("qm-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const addon = API.saveAddonOptimistic(state.data, {
+          name: $("qm-addon-name").value.trim(),
+          rate: Number($("qm-addon-rate").value) || 0
+        }, state.session, (err) => showToast("Sync error: " + err.message));
+        $("quick-modal").classList.remove("open");
+        if (onSaved) onSaved(addon);
+        render();
+        showToast(`Add-on "${addon.name}" (${fmtMoney(addon.rate)}) saved!`);
+      });
+    }
+
+    $("quick-modal").classList.add("open");
+  }
+
+  // ============================================================
+  // VIEW ROUTER
   // ============================================================
   function render() {
-    updateSyncPill();
     const container = $("page-body");
     if (state.view === "dashboard") return renderDashboard(container);
     if (state.view === "quick-order") return renderQuickOrder(container);
     if (state.view === "edit-order") return renderEditOrder(container);
     if (state.view === "board") return renderProductionBoard(container);
     if (state.view === "customers") return renderCustomers(container);
+    if (state.view === "catalog") return renderCatalog(container);
     if (state.view === "tailors") return renderTailors(container);
     if (state.view === "payments") return renderPayments(container);
   }
 
+  // ============================================================
   // 1. DASHBOARD
+  // ============================================================
   function renderDashboard(el) {
     const orders = state.data.orders || [];
     const role = state.session.role;
-    const today = todayStr();
+    const today = todayStr(0);
 
     const visibleOrders = role === "tailor"
       ? orders.filter((o) => o.assigned_tailor === state.session.name)
       : orders;
 
     const dueToday = visibleOrders.filter((o) => o.delivery_date === today && o.stage !== "Delivered").length;
-    const inStitching = visibleOrders.filter((o) => o.stage === "Stitching").length;
+    const inWork = visibleOrders.filter((o) => ["Cutting", "Stitching", "Trial"].includes(o.stage)).length;
     const readyCount = visibleOrders.filter((o) => o.stage === "Ready").length;
     const pendingBalance = visibleOrders.reduce((s, o) => s + (Number(o.balance_due) || 0), 0);
+    const deliveredUnpaid = visibleOrders.filter((o) => o.stage === "Delivered" && Number(o.balance_due) > 0).length;
     const delayOrders = visibleOrders.filter(isDelayRisk);
 
     const q = state.searchQuery.toLowerCase();
     const filtered = visibleOrders.filter((o) => {
       const stageOk = state.stageFilter === "All" || o.stage === state.stageFilter;
+      const payOk = state.payFilter === "All" ||
+        (state.payFilter === "Pending" && Number(o.balance_due) > 0) ||
+        (state.payFilter === "Paid" && Number(o.balance_due) <= 0);
       const searchOk = !q ||
         String(o.id).toLowerCase().includes(q) ||
         String(o.customer_name).toLowerCase().includes(q) ||
         String(o.customer_phone).toLowerCase().includes(q) ||
         String(o.garment_title).toLowerCase().includes(q);
-      return stageOk && searchOk;
+      return stageOk && payOk && searchOk;
     });
 
     const stageCounts = { All: visibleOrders.length };
@@ -168,41 +443,48 @@
     el.innerHTML = `
       ${delayOrders.length ? `
         <div class="delay-banner">
-          <span>⚠️ Delay Risk Alert: ${delayOrders.length} order(s) due within 48 hours are still in Placed or Cutting (${delayOrders.map((o) => esc(o.id)).join(", ")})</span>
-          <button class="btn btn-sm btn-danger" id="view-risk-board-btn">Open Board</button>
+          <span>⚠️ Delay Risk: ${delayOrders.length} urgent order(s) due within 48h are still in Placed/Cutting (${delayOrders.map((o) => esc(o.id)).join(", ")})</span>
+          <button class="btn btn-danger btn-xs" id="dash-open-board">View Board</button>
         </div>
       ` : ""}
 
       <div class="kpi-grid">
         <div class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">Due Today</span><span class="kpi-icon">⏰</span></div>
+          <div class="kpi-top"><span class="kpi-label">Due Today</span><span>⏰</span></div>
           <div class="kpi-value">${dueToday}</div>
-          <div class="kpi-sub">Active orders scheduled today</div>
+          <div class="kpi-sub">Scheduled for pickup today</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">In Stitching</span><span class="kpi-icon">🧵</span></div>
-          <div class="kpi-value">${inStitching}</div>
-          <div class="kpi-sub">Currently on tailoring machines</div>
+          <div class="kpi-top"><span class="kpi-label">In Workshop</span><span>🧵</span></div>
+          <div class="kpi-value">${inWork}</div>
+          <div class="kpi-sub">Cutting, Stitching & Trial</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">Ready for Pickup</span><span class="kpi-icon">👗</span></div>
+          <div class="kpi-top"><span class="kpi-label">Ready for Pickup</span><span>👗</span></div>
           <div class="kpi-value">${readyCount}</div>
           <div class="kpi-sub">Ready for WhatsApp pickup alert</div>
         </div>
         ${role !== "tailor" ? `
           <div class="kpi-card">
-            <div class="kpi-top"><span class="kpi-label">Pending Balance</span><span class="kpi-icon">₹</span></div>
-            <div class="kpi-value">${fmtMoney(pendingBalance)}</div>
-            <div class="kpi-sub">Across ${visibleOrders.filter((o) => Number(o.balance_due) > 0).length} unpaid orders</div>
+            <div class="kpi-top"><span class="kpi-label">Pending Balance</span><span>₹</span></div>
+            <div class="kpi-value" style="color:${pendingBalance > 0 ? "var(--danger)" : "var(--success)"};">${fmtMoney(pendingBalance)}</div>
+            <div class="kpi-sub">${deliveredUnpaid ? `${deliveredUnpaid} delivered order(s) still unpaid` : "All delivered bills settled"}</div>
           </div>
         ` : ""}
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h3>Active Orders</h3>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            ${role !== "tailor" ? `<button class="btn btn-primary btn-sm" id="dash-add-order-btn">+ Add Order</button>` : ""}
+          <h3>Orders & Practical Quick Actions</h3>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            ${role !== "tailor" ? `
+              <select id="dash-pay-filter" class="btn btn-outline btn-sm">
+                <option value="All" ${state.payFilter === "All" ? "selected" : ""}>All Bills</option>
+                <option value="Pending" ${state.payFilter === "Pending" ? "selected" : ""}>Pending Payment Only</option>
+                <option value="Paid" ${state.payFilter === "Paid" ? "selected" : ""}>Fully Paid Only</option>
+              </select>
+              <button class="btn btn-primary btn-sm" id="dash-new-order-btn">+ New Order</button>
+            ` : ""}
           </div>
         </div>
 
@@ -220,41 +502,65 @@
               <tr>
                 <th>Order ID</th>
                 <th>Customer</th>
-                <th>Garment</th>
-                <th>Tailor</th>
+                <th>Garment(s)</th>
                 <th>Delivery Date</th>
-                <th>Stage</th>
-                ${role !== "tailor" ? "<th>Balance</th>" : ""}
-                <th>Actions</th>
+                <th>Stage & Next Step</th>
+                ${role !== "tailor" ? "<th>Payment Status</th>" : ""}
+                <th>Quick Actions</th>
               </tr>
             </thead>
             <tbody>
-              ${filtered.length ? filtered.map((o) => `
-                <tr>
-                  <td>
-                    <strong>${esc(o.id)}</strong>
-                    ${isDelayRisk(o) ? `<span class="badge badge-risk">Urgent</span>` : ""}
-                  </td>
-                  <td>
-                    <strong>${esc(o.customer_name)}</strong><br />
-                    <span style="font-size:12px; color:var(--muted);">+91 ${esc(o.customer_phone)}</span>
-                  </td>
-                  <td>${esc(o.garment_title)}</td>
-                  <td>${esc(o.assigned_tailor || "-")}</td>
-                  <td>${esc(o.delivery_date)}</td>
-                  <td><span class="badge stage-${esc(o.stage)}">${esc(tLabel(o.stage, o.stage))}</span></td>
-                  ${role !== "tailor" ? `<td><strong>${fmtMoney(o.balance_due)}</strong></td>` : ""}
-                  <td>
-                    <div style="display:flex; gap:6px;">
-                      <button class="btn btn-outline btn-icon" data-edit-order="${esc(o.id)}" title="Edit Order & Measurements">✏️</button>
-                      <button class="btn btn-outline btn-icon" data-print-order="${esc(o.id)}" title="Print Tailor Job Slip">🖨️</button>
-                      ${role !== "tailor" ? `
-                        <a class="btn btn-wa btn-icon" target="_blank" rel="noopener" href="${buildWhatsAppLink(o.customer_phone, o.stage === "Ready" ? orderReadyMessage(o) : orderBillMessage(o))}" title="Send WhatsApp Message">💬</a>
-                      ` : ""}
-                    </div>
-                  </td>
-                </tr>
-              `).join("") : `<tr><td colspan="8" style="text-align:center; padding:26px; color:var(--muted);">No matching orders found.</td></tr>`}
+              ${filtered.length ? filtered.map((o) => {
+                const nextSt = getNextStage(o.stage);
+                const payStatus = o.payment_status || API.computePaymentStatus(o.total_amount, o.advance_paid);
+                return `
+                  <tr>
+                    <td>
+                      <strong>${esc(o.id)}</strong>
+                      ${isDelayRisk(o) ? `<span class="badge badge-risk">Urgent</span>` : ""}
+                    </td>
+                    <td>
+                      <strong>${esc(o.customer_name)}</strong><br />
+                      <span style="font-size:11.5px; color:var(--muted);">+91 ${esc(o.customer_phone)}</span>
+                    </td>
+                    <td>
+                      <strong>${esc(o.garment_title)}</strong><br />
+                      <span style="font-size:11.5px; color:var(--muted);">✂️ ${esc(o.assigned_tailor || "Unassigned")}</span>
+                    </td>
+                    <td>
+                      <strong>${esc(o.delivery_date)}</strong>
+                      ${o.due_time ? `<div style="font-size:11px; color:var(--muted);">${esc(o.due_time)}</div>` : ""}
+                    </td>
+                    <td>
+                      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <span class="badge stage-${esc(o.stage)}">${esc(tLabel(o.stage, o.stage))}</span>
+                        ${nextSt ? `<button class="btn btn-outline btn-xs" data-next-stage="${esc(o.id)}" data-target="${esc(nextSt)}" title="Move to ${esc(nextSt)}">${esc(nextSt)} →</button>` : ""}
+                      </div>
+                    </td>
+                    ${role !== "tailor" ? `
+                      <td>
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                          <span class="badge pay-${esc(payStatus)}">${esc(payStatus)}</span>
+                          ${Number(o.balance_due) > 0
+                            ? `<strong style="color:var(--danger);">${fmtMoney(o.balance_due)}</strong>
+                               <button class="btn btn-pay btn-xs" data-collect-pay="${esc(o.id)}">₹ Pay</button>`
+                            : `<span style="font-size:11.5px; color:var(--success); font-weight:700;">${fmtMoney(o.total_amount)}</span>`}
+                        </div>
+                      </td>
+                    ` : ""}
+                    <td>
+                      <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                        <button class="btn btn-outline btn-xs" data-edit-order="${esc(o.id)}" title="Edit Customer & Measurements">✏️</button>
+                        <button class="btn btn-outline btn-xs" data-copy-track="${esc(o.id)}" title="Copy Customer Tracking Link">🔗 Track</button>
+                        <button class="btn btn-outline btn-xs" data-print-order="${esc(o.id)}" title="Print Tailor Job Slip">🖨️</button>
+                        ${role !== "tailor" ? `
+                          <a class="btn btn-wa btn-xs" target="_blank" rel="noopener" href="${buildWhatsAppLink(o.customer_phone, o.stage === "Ready" ? orderReadyMessage(o) : orderBillMessage(o))}" title="Send WhatsApp Bill + Tracking Link">💬</a>
+                        ` : ""}
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join("") : `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--muted);">No matching orders found.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -262,342 +568,703 @@
     `;
 
     el.querySelectorAll("[data-stage-filter]").forEach((b) => {
-      b.addEventListener("click", () => {
-        state.stageFilter = b.getAttribute("data-stage-filter");
-        render();
-      });
+      b.addEventListener("click", () => { state.stageFilter = b.getAttribute("data-stage-filter"); render(); });
+    });
+    if ($("dash-pay-filter")) {
+      $("dash-pay-filter").addEventListener("change", (e) => { state.payFilter = e.target.value; render(); });
+    }
+    if ($("dash-new-order-btn")) $("dash-new-order-btn").addEventListener("click", () => setView("quick-order"));
+    if ($("dash-open-board")) $("dash-open-board").addEventListener("click", () => setView("board"));
+
+    el.querySelectorAll("[data-next-stage]").forEach((b) => {
+      b.addEventListener("click", () => handleStageChangeRequest(b.getAttribute("data-next-stage"), b.getAttribute("data-target")));
+    });
+    el.querySelectorAll("[data-collect-pay]").forEach((b) => {
+      b.addEventListener("click", () => openSettleModal(b.getAttribute("data-collect-pay"), null));
     });
     el.querySelectorAll("[data-edit-order]").forEach((b) => {
       b.addEventListener("click", () => openOrderEditor(b.getAttribute("data-edit-order")));
     });
+    el.querySelectorAll("[data-copy-track]").forEach((b) => {
+      b.addEventListener("click", () => copyTrackingLink(b.getAttribute("data-copy-track")));
+    });
     el.querySelectorAll("[data-print-order]").forEach((b) => {
       b.addEventListener("click", () => printJobSlip(b.getAttribute("data-print-order")));
     });
-    const addBtn = $("dash-add-order-btn");
-    if (addBtn) addBtn.addEventListener("click", () => setView("quick-order"));
-    const riskBtn = $("view-risk-board-btn");
-    if (riskBtn) riskBtn.addEventListener("click", () => setView("board"));
   }
 
-  // 2. QUICK CUSTOMER ENTRY & NEW ORDER
-  function renderQuickOrder(el) {
-    const fields = CFG.GARMENT_TEMPLATES[state.quickGarment] || CFG.GARMENT_TEMPLATES["Saree Blouse"];
-    const tailors = (state.data.staff || []).filter((s) => s.role === "tailor");
-    const defaultDue = new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0];
+  // ============================================================
+  // 2. JUVEE-STYLE QUICK ORDER WORKSPACE (WITH STICKY BILLING)
+  // ============================================================
+  function calcDraftBilling() {
+    const d = state.draft;
+    const activeAddonsSum = (d.selected_addons || []).reduce((s, a) => s + (Number(a.rate) || 0), 0);
+    const activeProdSum = (Number(d.qty) || 1) * (Number(d.rate) || 0);
 
-    // Recall latest measurements for matched customer & garment
-    let recalledSpecs = {};
-    if (state.quickMatchedCustomer) {
-      const prevMeas = (state.data.measurements || []).find(
-        (m) => m.customer_id === state.quickMatchedCustomer.id && m.garment_type === state.quickGarment
-      );
-      if (prevMeas && prevMeas.specs) recalledSpecs = prevMeas.specs;
+    let prodTotal = d.cart_items.reduce((s, it) => s + (Number(it.qty) || 1) * (Number(it.rate) || 0), 0);
+    let addonsTotal = d.cart_items.reduce((s, it) => s + (Number(it.addons_total) || 0), 0);
+
+    // If cart is empty, live-preview the currently selected product & add-ons so single-item orders need zero extra clicks
+    if (d.cart_items.length === 0) {
+      prodTotal = activeProdSum;
+      addonsTotal = activeAddonsSum;
     }
 
+    const itemTotal = prodTotal + addonsTotal;
+    const delivery = Number(d.delivery_charge) || 0;
+    const grandTotal = itemTotal + delivery;
+    const discVal = Number(d.discount_value) || 0;
+    const discAmount = d.discount_type === "%" ? Math.round((grandTotal * discVal) / 100) : discVal;
+    const netTotal = Math.max(0, grandTotal - discAmount);
+    const advance = Number(d.advance_paid) || 0;
+    const balance = Math.max(0, netTotal - advance);
+    return { prodTotal, addonsTotal, itemTotal, delivery, grandTotal, discAmount, netTotal, advance, balance };
+  }
+
+  function renderQuickOrder(el) {
+    const d = state.draft;
+    const categories = state.data.categories || CFG.DEFAULT_CATEGORIES;
+    const allProducts = state.data.products || [];
+    const catProducts = allProducts.filter((p) => p.category === d.category);
+    const allAddons = state.data.addons || [];
+    const tailors = (state.data.staff || []).filter((s) => s.role === "tailor");
+    const measFields = CFG.MEASUREMENT_TEMPLATES[d.category] || CFG.MEASUREMENT_TEMPLATES["Blouse"];
+    const bill = calcDraftBilling();
+
+    const nextOrdNum = 1001 + (state.data.orders || []).length;
+    const previewOrderCode = "KAL-" + nextOrdNum;
+    const sameDayCount = (state.data.orders || []).filter((o) => o.delivery_date === d.delivery_date && o.stage !== "Delivered").length;
+
+    const pastMeas = d.customer
+      ? (state.data.measurements || []).filter((m) => m.customer_id === d.customer.id)
+      : [];
+
     el.innerHTML = `
-      <div class="card-header">
+      <div class="order-workspace">
+        <!-- LEFT MAIN WORKSPACE -->
         <div>
-          <h2 style="font-size:22px; color:var(--emerald-dark);">Quick Customer Entry & New Order</h2>
-          <p style="font-size:13px; color:var(--muted);">Type a 10-digit phone number to auto-recall repeat customers and measurements in 3 seconds.</p>
-        </div>
-      </div>
-
-      <div class="lookup-bar">
-        <div class="field" style="flex:1; min-width:210px;">
-          <label>Customer Mobile Number (10 digits) *</label>
-          <input id="q-phone" type="tel" maxlength="14" placeholder="e.g. 9845012345" value="${esc(state.quickMatchedCustomer ? state.quickMatchedCustomer.phone : "")}" />
-        </div>
-        <div class="field" style="flex:1; min-width:200px;">
-          <label>Customer Full Name *</label>
-          <input id="q-name" type="text" placeholder="Customer Name" value="${esc(state.quickMatchedCustomer ? state.quickMatchedCustomer.name : "")}" />
-        </div>
-        <div id="q-lookup-badge" class="lookup-status" style="display:${state.quickMatchedCustomer ? "block" : "none"};">
-          ${state.quickMatchedCustomer ? `✓ Existing Customer: ${esc(state.quickMatchedCustomer.name)} (${(state.data.orders || []).filter((o) => o.customer_id === state.quickMatchedCustomer.id).length} Past Orders)` : ""}
-        </div>
-      </div>
-
-      <form id="quick-order-form" class="two-col">
-        <!-- Left Column: Garment & Measurements -->
-        <div class="card">
-          <h3 style="margin-bottom:12px;">Garment & Measurements</h3>
-          <div class="filter-bar" style="margin-bottom:14px;">
-            ${Object.keys(CFG.GARMENT_TEMPLATES).map((g) => `
-              <button type="button" class="pill-btn ${state.quickGarment === g ? "active" : ""}" data-q-garment="${esc(g)}">${esc(g)}</button>
-            `).join("")}
-          </div>
-
-          <div class="field" style="margin-bottom:14px;">
-            <label>Garment Description / Title *</label>
-            <input id="q-title" type="text" required placeholder="e.g. Saree Blouse (Bridal, Zardozi)" value="${esc(state.quickGarment)}" />
-          </div>
-
-          <div class="meas-grid">
-            ${fields.map((f) => `
-              <div class="field">
-                <label>${esc(tLabel(f.key, f.label))} (in)</label>
-                <input type="text" data-meas-key="${esc(f.key)}" value="${esc(recalledSpecs[f.key] || "")}" placeholder="0.0" />
-              </div>
-            `).join("")}
-          </div>
-
-          <div class="toggle-row">
-            <label class="switch-label">
-              <input id="q-fall-pico" type="checkbox" ${state.quickGarment === "Saree Blouse" ? "checked" : ""} />
-              Include Fall & Pico
-            </label>
-            <button type="button" id="q-voice-btn" class="btn btn-outline btn-sm voice-btn">🎙️ Voice Note</button>
-          </div>
-
-          <div class="field" style="margin-bottom:12px;">
-            <label>Fitting & Stitching Instructions</label>
-            <textarea id="q-notes" rows="2" placeholder="Tap Voice Note or type details (e.g. boat neck, front darts, concealed zip)..."></textarea>
-          </div>
-
-          <div class="field">
-            <label>Customer Permanent Style Preference</label>
-            <input id="q-style-pref" type="text" placeholder="e.g. Prefers comfort fit, silk lining" value="${esc(state.quickMatchedCustomer ? state.quickMatchedCustomer.style_notes : "")}" />
-          </div>
-        </div>
-
-        <!-- Right Column: Design Tags, Photos & Billing -->
-        <div>
+          <!-- 1. Customer Search & Profile -->
           <div class="card">
-            <h3 style="margin-bottom:10px;">Style Tags & Design Details</h3>
-            <div class="chip-group" id="q-tags-box">
-              ${CFG.STYLE_TAGS.map((tag) => `
-                <button type="button" class="tag-chip ${state.quickTags.includes(tag) ? "selected" : ""}" data-tag="${esc(tag)}">${esc(tag)}</button>
+            <div class="section-head teal">
+              <span>👤 Customer Lookup & Order Header</span>
+              <span>Order No: <strong>${esc(previewOrderCode)}</strong></span>
+            </div>
+            <div class="grid-3">
+              <div class="field">
+                <label>Mobile Number (10 digits) *</label>
+                <input id="q-phone" type="tel" maxlength="14" placeholder="Type phone to recall..." value="${esc(d.phone)}" />
+              </div>
+              <div class="field">
+                <label>Customer Name *</label>
+                <input id="q-name" type="text" placeholder="Full Name" value="${esc(d.name)}" />
+              </div>
+              <div class="field">
+                <label>Address / Area</label>
+                <input id="q-address" type="text" placeholder="e.g. Hanamkonda / Mancherial" value="${esc(d.address)}" />
+              </div>
+            </div>
+            ${d.customer ? `
+              <div style="display:flex; align-items:center; justify-content:space-between; background:var(--teal-soft); border:1px solid var(--teal-border); border-radius:8px; padding:7px 12px; font-size:12.5px; color:var(--teal-dark); font-weight:600;">
+                <span>✓ Existing Customer Found: ${esc(d.customer.name)} (${(state.data.orders || []).filter((o) => o.customer_id === d.customer.id).length} Past Orders)</span>
+                <button type="button" id="q-clear-cust" class="btn btn-outline btn-xs">Clear</button>
+              </div>
+            ` : ""}
+          </div>
+
+          <!-- 2. Order Schedule (Custom Delivery Date!) -->
+          <div class="card">
+            <div class="section-head">
+              <span>📅 Order Schedule & Custom Delivery Date</span>
+            </div>
+            <div class="grid-4">
+              <div class="field">
+                <label>Delivery Schedule</label>
+                <select id="q-schedule">
+                  ${CFG.DELIVERY_SCHEDULES.map((s) => `<option value="${esc(s.id)}" ${d.schedule === s.id ? "selected" : ""}>${esc(s.label)}</option>`).join("")}
+                </select>
+              </div>
+              <div class="field">
+                <label>Order Date</label>
+                <input id="q-order-date" type="date" value="${esc(d.order_date)}" />
+              </div>
+              <div class="field">
+                <label>Custom Delivery Date *</label>
+                <input id="q-due-date" type="date" value="${esc(d.delivery_date)}" />
+              </div>
+              <div class="field">
+                <label>Due Time (Optional)</label>
+                <input id="q-due-time" type="time" value="${esc(d.due_time)}" />
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="field">
+                <label>Express / Delivery Charge (₹)</label>
+                <input id="q-deliv-charge" type="number" min="0" value="${esc(d.delivery_charge)}" />
+              </div>
+              <div class="field">
+                <label>Assign Master Tailor</label>
+                <select id="q-tailor">
+                  ${tailors.map((t) => `<option value="${esc(t.name)}" ${d.assigned_tailor === t.name ? "selected" : ""}>${esc(t.name)}</option>`).join("")}
+                  <option value="Unassigned" ${d.assigned_tailor === "Unassigned" ? "selected" : ""}>Unassigned</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Tailor Piece Wage (₹)</label>
+                <input id="q-wage" type="number" min="0" value="${esc(d.wage_rate)}" />
+              </div>
+            </div>
+            ${sameDayCount > 0 ? `
+              <div class="warn-banner" style="${sameDayCount >= CFG.DAILY_CAPACITY_LIMIT ? "background:var(--danger-bg); border-color:#FECACA; color:var(--danger);" : ""}">
+                📌 Shop Load on <strong>${esc(d.delivery_date)}</strong>: ${sameDayCount} active order(s) already due on this date${sameDayCount >= CFG.DAILY_CAPACITY_LIMIT ? " (Capacity Full — consider another custom date!)" : "."}
+              </div>
+            ` : ""}
+          </div>
+
+          <!-- 3. Product Details (Preset Categories & Fixed-Rate Products) -->
+          <div class="card">
+            <div class="section-head">
+              <span>👗 Product Details (Fixed-Rate Presets)</span>
+              <span style="font-size:12px;">Select a preset product to auto-fill rate</span>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label>Select Category</label>
+                <div class="inline-input-btn">
+                  <select id="q-category">
+                    ${categories.map((c) => `<option value="${esc(c)}" ${d.category === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+                  </select>
+                  <button type="button" id="btn-add-cat" class="btn btn-primary btn-sm">+ Category</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Product Name (Fixed Rate)</label>
+                <div class="inline-input-btn">
+                  <select id="q-product">
+                    ${catProducts.map((p) => `<option value="${esc(p.name)}" data-rate="${p.rate}" ${d.product_name === p.name ? "selected" : ""}>${esc(p.name)} — ${fmtMoney(p.rate)}</option>`).join("")}
+                    ${!catProducts.length ? `<option value="${esc(d.category)}">${esc(d.category)} (Custom)</option>` : ""}
+                  </select>
+                  <button type="button" id="btn-add-prod" class="btn btn-primary btn-sm">+ Product</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid-3">
+              <div class="field">
+                <label>Quantity</label>
+                <input id="q-qty" type="number" min="1" value="${esc(d.qty)}" />
+              </div>
+              <div class="field">
+                <label>Fixed Rate (₹) — editable</label>
+                <input id="q-rate" type="number" min="0" value="${esc(d.rate)}" />
+              </div>
+              <div class="field">
+                <label>Product Subtotal</label>
+                <input type="text" readonly value="${fmtMoney((Number(d.qty) || 1) * (Number(d.rate) || 0))}" style="background:#F8FAFC; font-weight:700;" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Color & Add-ons (Pico, Fall, Lining + Custom Fixed-Rate Add-ons) -->
+          <div class="card">
+            <div class="section-head">
+              <span>🎨 Color, Add-ons (Pico / Fall / Lining) & Fabric Photos</span>
+              <span style="font-size:12px;">Item: ${esc(previewOrderCode)}-${d.cart_items.length + 1}</span>
+            </div>
+
+            <div class="grid-3" style="align-items:end;">
+              <div class="field">
+                <label>Fabric Color</label>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <input id="q-color" type="color" value="${esc(d.fabric_color)}" style="width:48px; height:36px; padding:2px; cursor:pointer;" />
+                  <span style="font-size:12px; color:var(--muted); font-family:monospace;">${esc(d.fabric_color)}</span>
+                </div>
+              </div>
+              <div class="field" style="grid-column: span 2;">
+                <label>Add Preset Add-on (Pico, Fall, Lining, etc.)</label>
+                <div class="inline-input-btn">
+                  <select id="q-addon-select">
+                    <option value="">-- Select Add-on to Add --</option>
+                    ${allAddons.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${fmtMoney(a.rate)})</option>`).join("")}
+                  </select>
+                  <button type="button" id="btn-add-addon-preset" class="btn btn-primary btn-sm">+ New Add-on</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Quick 1-Tap Common Add-ons -->
+            <div style="margin:6px 0 10px; display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <span style="font-size:11.5px; color:var(--muted); font-weight:600;">Quick Tap:</span>
+              ${allAddons.slice(0, 6).map((a) => `
+                <button type="button" class="pill-btn" data-quick-addon="${esc(a.id)}">+ ${esc(a.name)} (${fmtMoney(a.rate)})</button>
               `).join("")}
             </div>
-            <div style="display:flex; gap:8px; margin-bottom:18px;">
-              <input id="q-custom-tag" type="text" placeholder="Add custom style tag..." style="flex:1; padding:7px 10px; border:1px solid var(--border); border-radius:8px; font-size:13px;" />
-              <button type="button" id="q-add-tag-btn" class="btn btn-outline btn-sm">+ Add Tag</button>
+
+            <!-- Selected Add-ons Box -->
+            <div class="field">
+              <label>Selected Add-ons for This Item</label>
+              <div style="min-height:42px; border:1px solid var(--border); border-radius:8px; padding:7px 10px; display:flex; gap:7px; flex-wrap:wrap; align-items:center; background:#FAFCFB;">
+                ${d.selected_addons.length ? d.selected_addons.map((a, idx) => `
+                  <span class="addon-chip">${esc(a.name)} (${fmtMoney(a.rate)}) <button type="button" data-rm-addon="${idx}">×</button></span>
+                `).join("") : `<span style="font-size:12px; color:var(--muted);">No add-ons selected yet (e.g. tap Pico, Fall, or Cotton Lining above)</span>`}
+              </div>
             </div>
 
-            <h3 style="margin-bottom:10px;">Fabric & Reference Photos (Google Drive)</h3>
-            <div class="photo-grid" id="q-photo-grid">
-              ${state.quickPhotos.map((src, i) => `
-                <div class="photo-item">
-                  <img class="photo-thumb" src="${src}" alt="Cloth photo" data-zoom="${src}" />
-                  <button type="button" class="photo-del" data-del-qphoto="${i}">×</button>
+            <div style="display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; margin-top:10px;">
+              <div>
+                <div style="font-size:11.5px; font-weight:600; color:var(--muted); margin-bottom:4px;">Item QR Code</div>
+                <img class="qr-preview" src="${qrImgUrl(getTrackingUrl(previewOrderCode))}" alt="QR" />
+              </div>
+              <div style="flex:1; min-width:200px;">
+                <div style="font-size:11.5px; font-weight:600; color:var(--muted); margin-bottom:4px;">Cloth & Reference Photos (Google Drive)</div>
+                <div class="photo-grid">
+                  ${d.photos.map((src, i) => `
+                    <div class="photo-item">
+                      <img class="photo-thumb" src="${src}" alt="Cloth" data-zoom="${src}" />
+                      <button type="button" class="photo-del" data-del-qphoto="${i}">×</button>
+                    </div>
+                  `).join("")}
+                  <label class="upload-box">
+                    📷 Add Photo
+                    <input id="q-photo-input" type="file" accept="image/*" multiple style="display:none;" />
+                  </label>
+                </div>
+              </div>
+              <div style="flex:1; min-width:200px;" class="field">
+                <label>Item Notes (Optional)</label>
+                <textarea id="q-item-notes" rows="2" placeholder="Neck design, piping, hook side...">${esc(d.item_notes)}</textarea>
+              </div>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+              <button type="button" id="btn-push-cart" class="btn btn-outline">➕ Add This Item to Multi-Item Order</button>
+            </div>
+
+            ${d.cart_items.length ? `
+              <div style="margin-top:12px; border-top:1px solid var(--border); padding-top:10px;">
+                <div style="font-size:12px; font-weight:700; color:var(--teal-dark); margin-bottom:6px;">ITEMS ADDED TO THIS ORDER (${d.cart_items.length})</div>
+                ${d.cart_items.map((it, idx) => `
+                  <div class="cart-item-row">
+                    <div style="display:flex; align-items:center; gap:9px;">
+                      <div class="color-swatch" style="background:${esc(it.fabric_color)};"></div>
+                      <div>
+                        <strong>${esc(it.product_name)}</strong> × ${it.qty} (${fmtMoney(it.rate)})
+                        ${it.addons.length ? `<div style="font-size:11.5px; color:var(--muted);">Add-ons: ${it.addons.map((a) => `${esc(a.name)} (${fmtMoney(a.rate)})`).join(", ")}</div>` : ""}
+                      </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <strong>${fmtMoney(it.item_total)}</strong>
+                      <button type="button" class="btn btn-danger btn-xs" data-rm-cart="${idx}">✕</button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+          </div>
+
+          <!-- 5. Body Measurements (Exact Juvee Blouse Measurement Layout!) -->
+          <div class="card">
+            <div class="section-head">
+              <span>📏 Body Measurements — ${esc(d.category)} Measurement</span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" id="q-voice-btn" class="btn btn-outline btn-xs voice-btn">🎙️ Voice Note</button>
+                <button type="button" id="btn-clear-meas" class="btn btn-outline btn-xs">Clear</button>
+              </div>
+            </div>
+
+            <div class="grid-3">
+              ${measFields.map((f) => `
+                <div class="field">
+                  <label>${esc(tLabel(f.key, f.label))}</label>
+                  <input type="text" data-q-meas="${esc(f.key)}" value="${esc(d.measurements[f.key] || "")}" placeholder="${esc(f.placeholder || "")}" />
                 </div>
               `).join("")}
-              <label class="upload-box">
-                📷 Upload / Camera
-                <input id="q-photo-input" type="file" accept="image/*" multiple style="display:none;" />
-              </label>
             </div>
-            <p style="font-size:11.5px; color:var(--muted); margin-top:8px;">Photos are automatically compressed to ~120 KB before saving to Google Drive.</p>
-          </div>
 
-          <div class="card billing-box">
-            <h3 style="margin-bottom:12px;">Billing, Tailor & Delivery</h3>
-            <div class="form-row">
+            ${d.category === "Blouse" ? `
+              <div style="margin:6px 0 10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <button type="button" id="btn-calc-arm" class="btn btn-outline btn-sm">🧮 Calculate Arm Round</button>
+                <span style="font-size:11.5px; color:var(--muted);">Auto-estimates Arm Round from Upper/Center Chest & Armhole</span>
+              </div>
+            ` : ""}
+
+            <div class="grid-2">
               <div class="field">
-                <label>Total Amount (₹) *</label>
-                <input id="q-total" type="number" min="0" step="10" required placeholder="4500" />
+                <label>Measurement / Stitching Notes</label>
+                <textarea id="q-fit-notes" rows="2" placeholder="Speak with Voice Note or type fitting notes...">${esc(d.fitting_notes)}</textarea>
               </div>
               <div class="field">
-                <label>Advance Paid (₹)</label>
-                <input id="q-advance" type="number" min="0" step="10" value="0" />
-              </div>
-              <div class="field">
-                <label>Balance Due</label>
-                <div class="balance-big" id="q-balance-display">₹0</div>
+                <label>Customer Permanent Style Preference</label>
+                <textarea id="q-style-notes" rows="2" placeholder="e.g. Prefers comfort armhole, cotton lining">${esc(d.style_notes)}</textarea>
               </div>
             </div>
 
-            <div class="form-row">
-              <div class="field">
-                <label>Payment Method</label>
-                <select id="q-pay-method">
-                  <option value="UPI">UPI</option>
-                  <option value="Cash">Cash</option>
-                  <option value="Card">Card</option>
-                </select>
+            ${pastMeas.length ? `
+              <div style="margin-top:12px; border-top:1px solid var(--border); padding-top:10px;">
+                <div style="font-size:12.5px; font-weight:700; color:var(--teal-dark); margin-bottom:6px;">Past ${esc(d.category)} / Customer Measurements</div>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Date</th><th>Type</th><th>Key Specs</th><th>Load</th></tr></thead>
+                    <tbody>
+                      ${pastMeas.slice(0, 5).map((m, idx) => `
+                        <tr>
+                          <td>${esc(m.recorded_at)}</td>
+                          <td>${esc(m.garment_type)}</td>
+                          <td style="font-size:11.5px;">${Object.entries(m.specs || {}).filter(([, v]) => v).slice(0, 6).map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join(", ")}</td>
+                          <td><button type="button" class="btn btn-outline btn-xs" data-load-past="${idx}">Load</button></td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <div class="field">
-                <label>Delivery Date *</label>
-                <input id="q-delivery" type="date" required value="${defaultDue}" />
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="field">
-                <label>Assign Tailor</label>
-                <select id="q-tailor">
-                  ${tailors.map((t) => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("")}
-                  <option value="Unassigned">Unassigned</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>Tailor Wage Rate (₹)</label>
-                <input id="q-wage" type="number" min="0" step="10" placeholder="e.g. 600" value="500" />
-              </div>
-            </div>
-
-            <div style="display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;">
-              <button type="submit" data-wa="1" class="btn btn-primary" style="flex:1; padding:12px;">💬 Save Order & Send WhatsApp Bill</button>
-              <button type="button" id="q-save-only-btn" class="btn btn-outline">Save Only</button>
-            </div>
+            ` : ""}
           </div>
         </div>
-      </form>
+
+        <!-- RIGHT STICKY BILLING SUMMARY PANEL -->
+        <aside class="sticky-billing">
+          <div style="font-size:15px; font-weight:800; color:var(--teal-dark); margin-bottom:10px;">🧾 Billing Summary</div>
+
+          <div class="bill-row"><span>Product Total</span><strong id="b-prod">${fmtMoney(bill.prodTotal)}</strong></div>
+          <div class="bill-row"><span>Add-ons</span><strong id="b-addons">${fmtMoney(bill.addonsTotal)}</strong></div>
+          <div class="bill-row"><span>Item Total</span><strong id="b-item">${fmtMoney(bill.itemTotal)}</strong></div>
+          <div class="bill-row"><span>Delivery</span><strong id="b-deliv">${fmtMoney(bill.delivery)}</strong></div>
+          <div class="bill-row grand"><span>Grand Total</span><span id="b-grand">${fmtMoney(bill.grandTotal)}</span></div>
+
+          <div class="grid-2" style="margin-top:8px;">
+            <div class="field">
+              <label>Discount Type</label>
+              <select id="q-disc-type">
+                <option value="Fixed" ${d.discount_type === "Fixed" ? "selected" : ""}>Fixed (₹)</option>
+                <option value="%" ${d.discount_type === "%" ? "selected" : ""}>Percent (%)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Discount Value</label>
+              <input id="q-disc-val" type="number" min="0" value="${esc(d.discount_value)}" />
+            </div>
+          </div>
+
+          <div class="bill-row" style="font-weight:700;"><span>Net Payable</span><strong id="b-net">${fmtMoney(bill.netTotal)}</strong></div>
+
+          <div class="grid-2" style="margin-top:8px;">
+            <div class="field">
+              <label>Advance Paid (₹)</label>
+              <input id="q-advance" type="number" min="0" value="${esc(d.advance_paid)}" />
+            </div>
+            <div class="field">
+              <label>Pay Method</label>
+              <select id="q-pay-method">
+                <option value="UPI" ${d.payment_method === "UPI" ? "selected" : ""}>UPI</option>
+                <option value="Cash" ${d.payment_method === "Cash" ? "selected" : ""}>Cash</option>
+                <option value="Card" ${d.payment_method === "Card" ? "selected" : ""}>Card</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="b-due-box" class="bill-due-box ${bill.balance <= 0 ? "paid" : ""}">
+            <span>${bill.balance <= 0 ? "Fully Paid ✓" : "Balance Due"}</span>
+            <span id="b-balance">${fmtMoney(bill.balance)}</span>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <button type="button" id="btn-save-wa" class="btn btn-primary btn-full" style="padding:10px;">💬 Save & WhatsApp Bill + Track</button>
+            <button type="button" id="btn-save-new" class="btn btn-outline btn-full">➕ Save & Create New Order</button>
+            <div class="grid-2">
+              <button type="button" id="btn-save-only" class="btn btn-outline btn-sm">💾 Save Only</button>
+              <button type="button" id="btn-reset-form" class="btn btn-danger btn-sm">Clear All</button>
+            </div>
+          </div>
+        </aside>
+      </div>
     `;
 
-    // Phone live lookup
+    // Sync live billing display without re-rendering full DOM while typing
+    function refreshBillingUI() {
+      const b = calcDraftBilling();
+      $("b-prod").textContent = fmtMoney(b.prodTotal);
+      $("b-addons").textContent = fmtMoney(b.addonsTotal);
+      $("b-item").textContent = fmtMoney(b.itemTotal);
+      $("b-deliv").textContent = fmtMoney(b.delivery);
+      $("b-grand").textContent = fmtMoney(b.grandTotal);
+      $("b-net").textContent = fmtMoney(b.netTotal);
+      $("b-balance").textContent = fmtMoney(b.balance);
+      const box = $("b-due-box");
+      box.classList.toggle("paid", b.balance <= 0);
+      box.firstElementChild.textContent = b.balance <= 0 ? "Fully Paid ✓" : "Balance Due";
+    }
+
+    // Customer lookup
     $("q-phone").addEventListener("input", (e) => {
-      const digits = e.target.value.replace(/\D/g, "").slice(-10);
+      d.phone = e.target.value;
+      const digits = d.phone.replace(/\D/g, "").slice(-10);
       if (digits.length === 10) {
         const found = (state.data.customers || []).find((c) => String(c.phone).replace(/\D/g, "").slice(-10) === digits);
-        if (found) {
-          state.quickMatchedCustomer = found;
-          $("q-name").value = found.name;
-          $("q-style-pref").value = found.style_notes || "";
-          const pastCount = (state.data.orders || []).filter((o) => o.customer_id === found.id).length;
-          const badge = $("q-lookup-badge");
-          badge.textContent = `✓ Existing Customer: ${found.name} (${pastCount} Past Orders) — Measurements Auto-Filled!`;
-          badge.style.display = "block";
-          // Auto-fill latest measurements for current garment
-          const prevMeas = (state.data.measurements || []).find(
-            (m) => m.customer_id === found.id && m.garment_type === state.quickGarment
-          );
-          if (prevMeas && prevMeas.specs) {
-            el.querySelectorAll("[data-meas-key]").forEach((inp) => {
-              const k = inp.getAttribute("data-meas-key");
-              if (prevMeas.specs[k]) inp.value = prevMeas.specs[k];
-            });
-          }
-          showToast(`Recalled ${found.name}'s profile & measurements`);
-        } else {
-          state.quickMatchedCustomer = null;
-          $("q-lookup-badge").style.display = "none";
+        if (found && (!d.customer || d.customer.id !== found.id)) {
+          d.customer = found;
+          d.name = found.name;
+          d.address = found.address || "";
+          d.style_notes = found.style_notes || "";
+          const prev = (state.data.measurements || []).find((m) => m.customer_id === found.id && m.garment_type === d.category)
+            || (state.data.measurements || []).find((m) => m.customer_id === found.id);
+          if (prev && prev.specs) d.measurements = { ...prev.specs };
+          render();
+          showToast(`Recalled ${found.name}'s profile & measurements!`);
         }
       }
     });
-
-    // Garment switch
-    el.querySelectorAll("[data-q-garment]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.quickGarment = btn.getAttribute("data-q-garment");
+    $("q-name").addEventListener("input", (e) => { d.name = e.target.value; });
+    $("q-address").addEventListener("input", (e) => { d.address = e.target.value; });
+    if ($("q-clear-cust")) {
+      $("q-clear-cust").addEventListener("click", () => {
+        d.customer = null; d.phone = ""; d.name = ""; d.address = ""; d.style_notes = ""; d.measurements = {};
         render();
       });
-    });
+    }
 
-    // Style tags
-    el.querySelectorAll("[data-tag]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const tag = btn.getAttribute("data-tag");
-        if (state.quickTags.includes(tag)) {
-          state.quickTags = state.quickTags.filter((t) => t !== tag);
-          btn.classList.remove("selected");
-        } else {
-          state.quickTags.push(tag);
-          btn.classList.add("selected");
+    // Schedule & Custom Date
+    $("q-schedule").addEventListener("change", (e) => {
+      d.schedule = e.target.value;
+      const sch = CFG.DELIVERY_SCHEDULES.find((s) => s.id === d.schedule);
+      if (sch) {
+        d.delivery_charge = sch.charge;
+        if (sch.days !== null) d.delivery_date = todayStr(sch.days);
+      }
+      render();
+    });
+    $("q-order-date").addEventListener("change", (e) => { d.order_date = e.target.value; });
+    $("q-due-date").addEventListener("change", (e) => {
+      d.delivery_date = e.target.value;
+      d.schedule = "custom";
+      render();
+    });
+    $("q-due-time").addEventListener("change", (e) => { d.due_time = e.target.value; });
+    $("q-deliv-charge").addEventListener("input", (e) => { d.delivery_charge = Number(e.target.value) || 0; refreshBillingUI(); });
+    $("q-tailor").addEventListener("change", (e) => { d.assigned_tailor = e.target.value; });
+    $("q-wage").addEventListener("input", (e) => { d.wage_rate = Number(e.target.value) || 0; });
+
+    // Category & Preset Fixed-Rate Products
+    $("q-category").addEventListener("change", (e) => {
+      d.category = e.target.value;
+      const firstProd = (state.data.products || []).find((p) => p.category === d.category);
+      if (firstProd) {
+        d.product_name = firstProd.name;
+        d.rate = firstProd.rate;
+      } else {
+        d.product_name = d.category;
+        d.rate = 0;
+      }
+      render();
+    });
+    $("q-product").addEventListener("change", (e) => {
+      d.product_name = e.target.value;
+      const prod = (state.data.products || []).find((p) => p.name === d.product_name && p.category === d.category);
+      if (prod) d.rate = prod.rate;
+      render();
+    });
+    $("q-qty").addEventListener("input", (e) => { d.qty = Math.max(1, Number(e.target.value) || 1); render(); });
+    $("q-rate").addEventListener("input", (e) => { d.rate = Number(e.target.value) || 0; refreshBillingUI(); });
+
+    $("btn-add-cat").addEventListener("click", () => openQuickAddModal("category", (name) => { d.category = name; }));
+    $("btn-add-prod").addEventListener("click", () => openQuickAddModal("product", (prod) => {
+      d.category = prod.category; d.product_name = prod.name; d.rate = prod.rate;
+    }));
+
+    // Color & Add-ons
+    $("q-color").addEventListener("input", (e) => { d.fabric_color = e.target.value; });
+    $("q-addon-select").addEventListener("change", (e) => {
+      const id = e.target.value;
+      if (!id) return;
+      const addon = (state.data.addons || []).find((a) => a.id === id);
+      if (addon) {
+        d.selected_addons.push({ name: addon.name, rate: addon.rate });
+        render();
+      }
+    });
+    el.querySelectorAll("[data-quick-addon]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const addon = (state.data.addons || []).find((a) => a.id === b.getAttribute("data-quick-addon"));
+        if (addon) {
+          d.selected_addons.push({ name: addon.name, rate: addon.rate });
+          render();
         }
       });
     });
+    el.querySelectorAll("[data-rm-addon]").forEach((b) => {
+      b.addEventListener("click", () => {
+        d.selected_addons.splice(Number(b.getAttribute("data-rm-addon")), 1);
+        render();
+      });
+    });
+    $("btn-add-addon-preset").addEventListener("click", () => openQuickAddModal("addon", (addon) => {
+      d.selected_addons.push({ name: addon.name, rate: addon.rate });
+    }));
+    $("q-item-notes").addEventListener("input", (e) => { d.item_notes = e.target.value; });
 
-    $("q-add-tag-btn").addEventListener("click", () => {
-      const inp = $("q-custom-tag");
-      const val = inp.value.trim();
-      if (!val) return;
-      if (!CFG.STYLE_TAGS.includes(val)) CFG.STYLE_TAGS.push(val);
-      if (!state.quickTags.includes(val)) state.quickTags.push(val);
-      inp.value = "";
+    // Multi-item cart push
+    $("btn-push-cart").addEventListener("click", () => {
+      const addonsTotal = d.selected_addons.reduce((s, a) => s + (Number(a.rate) || 0), 0);
+      const lineProd = (Number(d.qty) || 1) * (Number(d.rate) || 0);
+      d.cart_items.push({
+        item_no: `${previewOrderCode}-${d.cart_items.length + 1}`,
+        category: d.category,
+        product_name: d.product_name,
+        qty: Number(d.qty) || 1,
+        rate: Number(d.rate) || 0,
+        fabric_color: d.fabric_color,
+        addons: [...d.selected_addons],
+        addons_total: addonsTotal,
+        item_total: lineProd + addonsTotal,
+        notes: d.item_notes
+      });
+      d.selected_addons = [];
+      d.item_notes = "";
+      d.qty = 1;
       render();
+      showToast("Item added to order! You can add another item or save.");
+    });
+    el.querySelectorAll("[data-rm-cart]").forEach((b) => {
+      b.addEventListener("click", () => { d.cart_items.splice(Number(b.getAttribute("data-rm-cart")), 1); render(); });
     });
 
-    // Auto-calculate balance
-    const recalc = () => {
-      const tot = Number($("q-total").value) || 0;
-      const adv = Number($("q-advance").value) || 0;
-      $("q-balance-display").textContent = fmtMoney(Math.max(0, tot - adv));
-    };
-    $("q-total").addEventListener("input", recalc);
-    $("q-advance").addEventListener("input", recalc);
-
-    // Voice Note (Web Speech API)
-    setupVoiceButton($("q-voice-btn"), $("q-notes"));
-
-    // Photo Upload
+    // Photos
     $("q-photo-input").addEventListener("change", async (e) => {
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
       showToast("Compressing & uploading photo(s)...");
       for (const file of files) {
         try {
-          const url = await API.uploadPhoto(file, "NEW", state.session);
-          state.quickPhotos.push(url);
+          const url = await API.uploadPhoto(file, previewOrderCode, state.session);
+          d.photos.push(url);
         } catch (err) {
-          showToast("Photo error: " + err.message);
+          showToast("Upload failed: " + err.message);
         }
       }
       render();
     });
-
     el.querySelectorAll("[data-del-qphoto]").forEach((b) => {
-      b.addEventListener("click", () => {
-        state.quickPhotos.splice(Number(b.getAttribute("data-del-qphoto")), 1);
-        render();
-      });
+      b.addEventListener("click", () => { d.photos.splice(Number(b.getAttribute("data-del-qphoto")), 1); render(); });
     });
     bindLightbox(el);
 
-    async function handleQuickSubmit(openWhatsApp) {
-      const phone = $("q-phone").value.replace(/\D/g, "").slice(-10);
-      const name = $("q-name").value.trim();
-      if (phone.length < 10 || !name) {
-        showToast("Please enter a valid 10-digit phone number and customer name.");
+    // Measurements
+    el.querySelectorAll("[data-q-meas]").forEach((inp) => {
+      inp.addEventListener("input", () => { d.measurements[inp.getAttribute("data-q-meas")] = inp.value; });
+    });
+    $("q-fit-notes").addEventListener("input", (e) => { d.fitting_notes = e.target.value; });
+    $("q-style-notes").addEventListener("input", (e) => { d.style_notes = e.target.value; });
+    setupVoiceButton($("q-voice-btn"), $("q-fit-notes"), (val) => { d.fitting_notes = val; });
+
+    $("btn-clear-meas").addEventListener("click", () => { d.measurements = {}; render(); });
+    if ($("btn-calc-arm")) {
+      $("btn-calc-arm").addEventListener("click", () => {
+        const chest = parseFloat(d.measurements.center_chest || d.measurements.upper_chest);
+        const armhole = parseFloat(d.measurements.armhole);
+        let est = 0;
+        if (armhole > 0) est = +(armhole * 2 + 1).toFixed(1);
+        else if (chest > 0) est = +(chest * 0.44).toFixed(1);
+        if (est > 0) {
+          d.measurements.arm_round = String(est);
+          render();
+          showToast(`Calculated Arm Round: ${est} in`);
+        } else {
+          showToast("Enter Upper/Center Chest or Armhole first to calculate Arm Round.");
+        }
+      });
+    }
+    el.querySelectorAll("[data-load-past]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const m = pastMeas[Number(b.getAttribute("data-load-past"))];
+        if (m && m.specs) {
+          d.measurements = { ...m.specs };
+          render();
+          showToast("Past measurements loaded!");
+        }
+      });
+    });
+
+    // Billing Inputs
+    $("q-disc-type").addEventListener("change", (e) => { d.discount_type = e.target.value; refreshBillingUI(); });
+    $("q-disc-val").addEventListener("input", (e) => { d.discount_value = Number(e.target.value) || 0; refreshBillingUI(); });
+    $("q-advance").addEventListener("input", (e) => { d.advance_paid = Number(e.target.value) || 0; refreshBillingUI(); });
+    $("q-pay-method").addEventListener("change", (e) => { d.payment_method = e.target.value; });
+
+    // Save Handlers (Instant Optimistic Save!)
+    function submitDraft(mode) {
+      const cleanPhone = String(d.phone || "").replace(/\D/g, "").slice(-10);
+      if (cleanPhone.length < 10 || !d.name.trim()) {
+        showToast("Please enter a valid 10-digit customer phone & name.");
         return;
       }
-      const measurements = {};
-      el.querySelectorAll("[data-meas-key]").forEach((inp) => {
-        measurements[inp.getAttribute("data-meas-key")] = inp.value.trim();
-      });
 
-      const payload = {
-        customer_phone: phone,
-        customer_name: name,
-        customer_style_notes: $("q-style-pref").value.trim(),
-        garment_type: state.quickGarment,
-        garment_title: $("q-title").value.trim() || state.quickGarment,
-        measurements,
-        fall_pico: $("q-fall-pico").checked,
-        style_tags: state.quickTags,
-        fitting_notes: $("q-notes").value.trim(),
-        photos: state.quickPhotos,
-        total_amount: Number($("q-total").value) || 0,
-        advance_paid: Number($("q-advance").value) || 0,
-        payment_method: $("q-pay-method").value,
-        delivery_date: $("q-delivery").value,
-        assigned_tailor: $("q-tailor").value,
-        wage_rate: Number($("q-wage").value) || 0
-      };
+      // Build final items array (if cart empty, automatically package current product & add-ons!)
+      const items = d.cart_items.length ? [...d.cart_items] : [{
+        item_no: `${previewOrderCode}-1`,
+        category: d.category,
+        product_name: d.product_name,
+        qty: Number(d.qty) || 1,
+        rate: Number(d.rate) || 0,
+        fabric_color: d.fabric_color,
+        addons: [...d.selected_addons],
+        addons_total: d.selected_addons.reduce((s, a) => s + (Number(a.rate) || 0), 0),
+        item_total: (Number(d.qty) || 1) * (Number(d.rate) || 0) + d.selected_addons.reduce((s, a) => s + (Number(a.rate) || 0), 0),
+        notes: d.item_notes
+      }];
 
-      try {
-        showToast("Saving order...");
-        const saved = await API.createOrder(payload, state.session);
-        state.quickPhotos = [];
-        state.quickMatchedCustomer = null;
-        await refreshData(true);
-        showToast(`Order ${saved.id} saved successfully!`);
-        if (openWhatsApp) {
-          window.open(buildWhatsAppLink(saved.customer_phone, orderBillMessage(saved)), "_blank");
-        }
+      const b = calcDraftBilling();
+      const garmentSummary = items.length === 1
+        ? `${items[0].product_name}${items[0].qty > 1 ? " ×" + items[0].qty : ""}`
+        : `${items[0].product_name} + ${items.length - 1} more`;
+
+      const saved = API.createOrderOptimistic(state.data, {
+        customer_phone: cleanPhone,
+        customer_name: d.name.trim(),
+        customer_address: d.address.trim(),
+        customer_style_notes: d.style_notes.trim(),
+        garment_type: d.category,
+        garment_title: garmentSummary,
+        items,
+        measurements: { ...d.measurements },
+        fitting_notes: d.fitting_notes.trim(),
+        photos: [...d.photos],
+        assigned_tailor: d.assigned_tailor,
+        order_date: d.order_date,
+        delivery_schedule: (CFG.DELIVERY_SCHEDULES.find((s) => s.id === d.schedule) || {}).label || "Custom Date",
+        delivery_date: d.delivery_date,
+        due_time: d.due_time,
+        delivery_charge: b.delivery,
+        discount_type: d.discount_type,
+        discount_value: Number(d.discount_value) || 0,
+        subtotal_products: b.prodTotal,
+        subtotal_addons: b.addonsTotal,
+        total_amount: b.netTotal,
+        advance_paid: b.advance,
+        payment_method: d.payment_method,
+        wage_rate: Number(d.wage_rate) || 0
+      }, state.session, (err) => showToast("Cloud sync warning: " + err.message));
+
+      state.draft = makeFreshDraft();
+      showToast(`Order ${saved.id} saved instantly!`);
+
+      if (mode === "wa") {
+        window.open(buildWhatsAppLink(saved.customer_phone, orderBillMessage(saved)), "_blank");
         setView("dashboard");
-      } catch (err) {
-        showToast("Save failed: " + err.message);
+      } else if (mode === "new") {
+        render();
+      } else {
+        setView("dashboard");
       }
     }
 
-    $("quick-order-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      handleQuickSubmit(true);
-    });
-    $("q-save-only-btn").addEventListener("click", () => handleQuickSubmit(false));
+    $("btn-save-wa").addEventListener("click", () => submitDraft("wa"));
+    $("btn-save-new").addEventListener("click", () => submitDraft("new"));
+    $("btn-save-only").addEventListener("click", () => submitDraft("only"));
+    $("btn-reset-form").addEventListener("click", () => { state.draft = makeFreshDraft(); render(); });
   }
 
+  // ============================================================
   // 3. EDIT CUSTOMER ENTRY & ORDER DETAILS
+  // ============================================================
   function openOrderEditor(orderId) {
     const order = (state.data.orders || []).find((o) => o.id === orderId);
     if (!order) return;
@@ -608,37 +1275,41 @@
   }
 
   function renderEditOrder(el) {
-    const order = (state.data.orders || []).find((o) => o.id === state.editingOrderId);
-    if (!order) return setView("dashboard");
+    const o = (state.data.orders || []).find((x) => x.id === state.editingOrderId);
+    if (!o) return setView("dashboard");
 
     const role = state.session.role;
-    const customer = (state.data.customers || []).find((c) => c.id === order.customer_id) || {};
-    const custOrders = (state.data.orders || []).filter((o) => o.customer_id === order.customer_id);
-    const isVIP = custOrders.length >= 2;
-    const history = (state.data.measurements || []).filter((m) => m.customer_id === order.customer_id);
-    const alterations = (state.data.alterations || []).filter((a) => a.order_id === order.id);
-    const payments = (state.data.payments || []).filter((p) => p.order_id === order.id);
+    const customer = (state.data.customers || []).find((c) => c.id === o.customer_id) || {};
+    const custOrders = (state.data.orders || []).filter((x) => x.customer_id === o.customer_id);
+    const history = (state.data.measurements || []).filter((m) => m.customer_id === o.customer_id);
+    const alterations = (state.data.alterations || []).filter((a) => a.order_id === o.id);
+    const payments = (state.data.payments || []).filter((p) => p.order_id === o.id);
     const tailors = (state.data.staff || []).filter((s) => s.role === "tailor");
-    const fields = CFG.GARMENT_TEMPLATES[order.garment_type] || CFG.GARMENT_TEMPLATES["Saree Blouse"];
-    const stageIdx = CFG.STAGES.indexOf(order.stage);
+    const fields = CFG.MEASUREMENT_TEMPLATES[o.garment_type] || CFG.MEASUREMENT_TEMPLATES["Blouse"];
+    const stageIdx = CFG.STAGES.indexOf(o.stage);
+    const payStatus = o.payment_status || API.computePaymentStatus(o.total_amount, o.advance_paid);
+    const trackUrl = getTrackingUrl(o.id);
 
     el.innerHTML = `
       <div class="card-header">
         <div>
-          <button class="btn btn-outline btn-sm" id="back-to-dash" style="margin-bottom:8px;">← Back</button>
-          <h2 style="font-size:22px; color:var(--emerald-dark);">Edit Customer Entry & Order Details</h2>
-          <p style="font-size:13px; color:var(--muted);">
-            <strong>${esc(order.customer_name)}</strong> • Order <strong>${esc(order.id)}</strong>
-            ${isVIP ? `<span class="badge badge-vip" style="margin-left:6px;">★ VIP Client (${custOrders.length} Orders)</span>` : ""}
-          </p>
+          <button class="btn btn-outline btn-xs" id="back-dash-btn" style="margin-bottom:6px;">← Dashboard</button>
+          <h2 style="font-size:20px; font-weight:800;">Edit Order ${esc(o.id)} — ${esc(o.customer_name)}</h2>
+          <div style="font-size:12.5px; color:var(--muted); margin-top:2px;">
+            <span class="badge stage-${esc(o.stage)}">${esc(o.stage)}</span>
+            ${role !== "tailor" ? `<span class="badge pay-${esc(payStatus)}" style="margin-left:5px;">Bill: ${esc(payStatus)}</span>` : ""}
+            ${custOrders.length >= 2 ? `<span class="badge badge-vip" style="margin-left:5px;">★ VIP (${custOrders.length} Orders)</span>` : ""}
+          </div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="btn btn-outline" id="edit-print-btn">🖨️ Print Job Slip</button>
-          <button class="btn btn-primary" id="edit-save-btn">✓ Save Changes</button>
+        <div style="display:flex; gap:7px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" id="edit-copy-track">🔗 Copy Track Link</button>
+          <a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${trackUrl}">👁️ Preview Tracker</a>
+          <button class="btn btn-outline btn-sm" id="edit-print-btn">🖨️ Print Slip</button>
+          <button class="btn btn-primary btn-sm" id="edit-save-btn">✓ Save Changes</button>
         </div>
       </div>
 
-      <!-- Stage Progress Bar -->
+      <!-- Stage Stepper -->
       <div class="stage-stepper">
         <div class="step-list">
           ${CFG.STAGES.map((st, idx) => `
@@ -648,121 +1319,131 @@
           `).join("")}
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          <label style="font-size:12px; font-weight:600; color:var(--muted);">Assigned Tailor:</label>
-          <select id="edit-tailor" style="padding:7px 10px; border:1px solid var(--border); border-radius:8px; font-size:13px;">
-            ${tailors.map((t) => `<option value="${esc(t.name)}" ${order.assigned_tailor === t.name ? "selected" : ""}>${esc(t.name)}</option>`).join("")}
-            <option value="Unassigned" ${order.assigned_tailor === "Unassigned" ? "selected" : ""}>Unassigned</option>
+          <span style="font-size:12px; font-weight:600; color:var(--muted);">Tailor:</span>
+          <select id="edit-tailor" style="padding:6px 10px; border:1px solid var(--border); border-radius:7px; font-size:12.5px;">
+            ${tailors.map((t) => `<option value="${esc(t.name)}" ${o.assigned_tailor === t.name ? "selected" : ""}>${esc(t.name)}</option>`).join("")}
+            <option value="Unassigned" ${o.assigned_tailor === "Unassigned" ? "selected" : ""}>Unassigned</option>
           </select>
         </div>
       </div>
 
-      <div class="two-col">
-        <!-- Left Column -->
-        <div class="card">
-          <h3 style="margin-bottom:12px;">👤 Customer Profile</h3>
-          <div class="form-row">
-            <div class="field">
-              <label>Customer Name</label>
-              <input id="edit-name" type="text" value="${esc(order.customer_name)}" ${role === "tailor" ? "disabled" : ""} />
+      <div class="order-workspace">
+        <div>
+          <!-- Customer & Order Profile -->
+          <div class="card">
+            <div class="section-head teal"><span>👤 Customer & Delivery Details</span></div>
+            <div class="grid-3">
+              <div class="field"><label>Customer Name</label><input id="edit-name" value="${esc(o.customer_name)}" ${role === "tailor" ? "disabled" : ""} /></div>
+              <div class="field"><label>Phone</label><input id="edit-phone" value="${esc(o.customer_phone)}" ${role === "tailor" ? "disabled" : ""} /></div>
+              <div class="field"><label>Address</label><input id="edit-address" value="${esc(customer.address || o.customer_address || "")}" ${role === "tailor" ? "disabled" : ""} /></div>
+            </div>
+            <div class="grid-3">
+              <div class="field"><label>Garment Title</label><input id="edit-title" value="${esc(o.garment_title)}" /></div>
+              <div class="field"><label>Custom Delivery Date</label><input id="edit-delivery" type="date" value="${esc(o.delivery_date)}" /></div>
+              <div class="field"><label>Due Time</label><input id="edit-due-time" type="time" value="${esc(o.due_time || "")}" /></div>
             </div>
             <div class="field">
-              <label>Phone Number</label>
-              <input id="edit-phone" type="tel" value="${esc(order.customer_phone)}" ${role === "tailor" ? "disabled" : ""} />
+              <label>Customer Style Preference</label>
+              <input id="edit-style-notes" value="${esc(customer.style_notes || "")}" />
             </div>
-          </div>
-          <div class="form-row">
-            <div class="field">
-              <label>Garment Title</label>
-              <input id="edit-title" type="text" value="${esc(order.garment_title)}" />
-            </div>
-            <div class="field">
-              <label>Delivery Date</label>
-              <input id="edit-delivery" type="date" value="${esc(order.delivery_date)}" />
-            </div>
-          </div>
-          <div class="field" style="margin-bottom:18px;">
-            <label>Customer Permanent Style Notes</label>
-            <input id="edit-style-notes" type="text" value="${esc(customer.style_notes || "")}" />
-          </div>
 
-          <div class="card-header" style="margin-bottom:10px;">
-            <h3>📏 Edit Measurements (${esc(order.garment_type)})</h3>
-            <div style="display:flex; gap:6px;">
-              <button type="button" class="pill-btn ${state.editTab === "edit" ? "active" : ""}" id="tab-edit-meas">Current</button>
-              <button type="button" class="pill-btn ${state.editTab === "history" ? "active" : ""}" id="tab-hist-meas">Compare History (${history.length})</button>
-            </div>
-          </div>
-
-          ${state.editTab === "edit" ? `
-            <div class="meas-grid">
-              ${fields.map((f) => {
-                const origVal = (order.measurements && order.measurements[f.key]) || "";
-                return `
-                  <div class="field">
-                    <label>
-                      <span>${esc(tLabel(f.key, f.label))}</span>
-                      <span class="edit-chip" id="diff-${esc(f.key)}" style="display:none;"></span>
-                    </label>
-                    <input type="text" data-edit-meas="${esc(f.key)}" data-orig="${esc(origVal)}" value="${esc(origVal)}" />
+            ${(o.items && o.items.length) ? `
+              <div style="margin-top:10px; border-top:1px solid var(--border); padding-top:10px;">
+                <div style="font-size:12px; font-weight:700; color:var(--teal-dark); margin-bottom:6px;">ORDER ITEMS & ADD-ONS</div>
+                ${o.items.map((it) => `
+                  <div class="cart-item-row">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <div class="color-swatch" style="background:${esc(it.fabric_color || "#0F766E")};"></div>
+                      <div>
+                        <strong>${esc(it.product_name)}</strong> × ${it.qty || 1}
+                        ${(it.addons && it.addons.length) ? `<div style="font-size:11.5px; color:var(--muted);">Add-ons: ${it.addons.map((a) => `${esc(a.name)} (${fmtMoney(a.rate)})`).join(", ")}</div>` : ""}
+                      </div>
+                    </div>
+                    ${role !== "tailor" ? `<strong>${fmtMoney(it.item_total)}</strong>` : ""}
                   </div>
-                `;
-              }).join("")}
-            </div>
-            <div class="toggle-row">
-              <label class="switch-label">
-                <input id="edit-fall-pico" type="checkbox" ${order.fall_pico ? "checked" : ""} />
-                Fall & Pico Included
-              </label>
-              <button type="button" id="edit-voice-btn" class="btn btn-outline btn-sm voice-btn">🎙️ Voice Note</button>
-            </div>
-            <div class="field" style="margin-bottom:18px;">
-              <label>Stitching & Fit Notes</label>
-              <textarea id="edit-fit-notes" rows="2">${esc(order.fitting_notes || "")}</textarea>
-            </div>
-          ` : `
-            <div class="table-wrap" style="margin-bottom:18px;">
-              <table>
-                <thead><tr><th>Date</th><th>Garment</th><th>Measurements</th><th>Notes</th></tr></thead>
-                <tbody>
-                  ${history.length ? history.map((h) => `
-                    <tr>
-                      <td>${esc(h.recorded_at)}</td>
-                      <td>${esc(h.garment_type)}</td>
-                      <td style="font-size:12px;">${Object.entries(h.specs || {}).filter(([, v]) => v).map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join(", ")}</td>
-                      <td style="font-size:12px;">${esc(h.fit_notes)}</td>
-                    </tr>
-                  `).join("") : `<tr><td colspan="4" style="color:var(--muted);">No previous history saved yet.</td></tr>`}
-                </tbody>
-              </table>
-            </div>
-          `}
-
-          <h3 style="margin-bottom:10px;">✂️ Alteration & Trial Notes</h3>
-          <div style="display:flex; gap:8px; margin-bottom:12px;">
-            <input id="new-alt-input" type="text" placeholder="e.g. Trial 1: Loosen right armhole slightly..." style="flex:1; padding:9px 12px; border:1px solid var(--border); border-radius:9px; font-size:13px;" />
-            <button type="button" id="add-alt-btn" class="btn btn-outline">+ Add Note</button>
+                `).join("")}
+              </div>
+            ` : ""}
           </div>
-          <div>
+
+          <!-- Juvee Measurements Editor -->
+          <div class="card">
+            <div class="section-head">
+              <span>📏 Measurements (${esc(o.garment_type)})</span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="pill-btn ${state.editTab === "edit" ? "active" : ""}" id="tab-edit-meas">Edit Current</button>
+                <button type="button" class="pill-btn ${state.editTab === "history" ? "active" : ""}" id="tab-hist-meas">Past History (${history.length})</button>
+              </div>
+            </div>
+
+            ${state.editTab === "edit" ? `
+              <div class="grid-3">
+                ${fields.map((f) => {
+                  const origVal = (o.measurements && o.measurements[f.key]) || "";
+                  return `
+                    <div class="field">
+                      <label><span>${esc(tLabel(f.key, f.label))}</span><span id="diff-${esc(f.key)}" style="font-size:10px; color:var(--amber);"></span></label>
+                      <input type="text" data-edit-meas="${esc(f.key)}" data-orig="${esc(origVal)}" value="${esc(origVal)}" />
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+              <div class="field">
+                <label>Stitching & Fit Notes <button type="button" id="edit-voice-btn" class="btn btn-outline btn-xs voice-btn">🎙️ Voice</button></label>
+                <textarea id="edit-fit-notes" rows="2">${esc(o.fitting_notes || "")}</textarea>
+              </div>
+            ` : `
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Date</th><th>Garment</th><th>Specs</th><th>Notes</th></tr></thead>
+                  <tbody>
+                    ${history.length ? history.map((h) => `
+                      <tr>
+                        <td>${esc(h.recorded_at)}</td>
+                        <td>${esc(h.garment_type)}</td>
+                        <td style="font-size:11.5px;">${Object.entries(h.specs || {}).filter(([, v]) => v).map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join(", ")}</td>
+                        <td style="font-size:11.5px;">${esc(h.fit_notes)}</td>
+                      </tr>
+                    `).join("") : `<tr><td colspan="4" style="color:var(--muted);">No measurement history yet.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </div>
+
+          <!-- Alterations -->
+          <div class="card">
+            <div class="section-head"><span>✂️ Trial & Alteration Log</span></div>
+            <div style="display:flex; gap:8px; margin-bottom:10px;">
+              <input id="new-alt-input" type="text" placeholder="e.g. Trial 1: Loosen right arm round..." style="flex:1; padding:8px 10px; border:1px solid var(--border); border-radius:7px;" />
+              <button type="button" id="add-alt-btn" class="btn btn-primary btn-sm">+ Add</button>
+            </div>
             ${alterations.length ? alterations.map((a) => `
-              <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px; border:1px solid var(--border); border-radius:9px; margin-bottom:7px; background:${a.resolved ? "#F3F8F5" : "#FFF"};">
-                <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; text-decoration:${a.resolved ? "line-through" : "none"};">
+              <div style="display:flex; justify-content:space-between; align-items:center; padding:7px 10px; border:1px solid var(--border); border-radius:8px; margin-bottom:6px; background:${a.resolved ? "#F0FDF4" : "#FFF"};">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; text-decoration:${a.resolved ? "line-through" : "none"};">
                   <input type="checkbox" data-toggle-alt="${esc(a.id)}" ${a.resolved ? "checked" : ""} />
                   <span>${esc(a.notes)}</span>
                 </label>
                 <span style="font-size:11px; color:var(--muted);">${esc(a.trial_date)}</span>
               </div>
-            `).join("") : `<p style="font-size:12.5px; color:var(--muted);">No trial alterations logged yet.</p>`}
+            `).join("") : `<p style="font-size:12px; color:var(--muted);">No trial notes yet.</p>`}
           </div>
         </div>
 
-        <!-- Right Column: Photos & Payment Ledger -->
+        <!-- RIGHT SIDEBAR: PHOTOS & PAYMENT LEDGER -->
         <div>
           <div class="card">
-            <h3 style="margin-bottom:12px;">📷 Order Photos (Google Drive)</h3>
+            <div class="section-head teal"><span>📷 Order Photos & QR</span></div>
+            <div style="display:flex; gap:10px; align-items:center; margin-bottom:10px;">
+              <img class="qr-preview" src="${qrImgUrl(trackUrl)}" alt="Track QR" />
+              <div style="font-size:12px; color:var(--muted);">
+                Customers can scan this QR or open the tracking link to check live order progress.
+              </div>
+            </div>
             <div class="photo-grid">
               ${state.editPhotos.map((src, i) => `
                 <div class="photo-item">
-                  <img class="photo-thumb" src="${src}" alt="Order photo" data-zoom="${src}" />
+                  <img class="photo-thumb" src="${src}" alt="Photo" data-zoom="${src}" />
                   <button type="button" class="photo-del" data-del-ephoto="${i}">×</button>
                 </div>
               `).join("")}
@@ -774,33 +1455,29 @@
           </div>
 
           ${role !== "tailor" ? `
-            <div class="card billing-box">
-              <h3 style="margin-bottom:12px;">₹ Payment Ledger</h3>
-              <div style="display:flex; justify-content:space-between; margin-bottom:6px; font-size:14px;">
-                <span>Total Amount</span><strong>${fmtMoney(order.total_amount)}</strong>
+            <div class="sticky-billing">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <strong style="font-size:15px;">💳 Billing & Payments</strong>
+                <span class="badge pay-${esc(payStatus)}">${esc(payStatus)}</span>
               </div>
-              <div style="display:flex; justify-content:space-between; margin-bottom:6px; font-size:14px;">
-                <span>Total Paid</span><strong>${fmtMoney(order.advance_paid)}</strong>
-              </div>
-              <div style="display:flex; justify-content:space-between; padding-top:8px; border-top:1px solid var(--gold-border); margin-bottom:14px;">
-                <span style="font-weight:700;">Balance Due</span>
-                <span class="balance-big">${fmtMoney(order.balance_due)}</span>
+              <div class="bill-row"><span>Total Bill</span><strong>${fmtMoney(o.total_amount)}</strong></div>
+              <div class="bill-row"><span>Total Paid</span><strong style="color:var(--success);">${fmtMoney(o.advance_paid)}</strong></div>
+              <div class="bill-due-box ${Number(o.balance_due) <= 0 ? "paid" : ""}">
+                <span>${Number(o.balance_due) <= 0 ? "Fully Paid ✓" : "Balance Due"}</span>
+                <span>${fmtMoney(o.balance_due)}</span>
               </div>
 
-              <div style="display:flex; gap:8px; margin-bottom:12px;">
-                <input id="pay-amt-input" type="number" min="1" placeholder="Amount ₹" style="flex:1; padding:8px 10px; border:1px solid var(--border); border-radius:8px;" />
-                <select id="pay-method-input" style="padding:8px 10px; border:1px solid var(--border); border-radius:8px;">
-                  <option value="UPI">UPI</option>
-                  <option value="Cash">Cash</option>
-                  <option value="Card">Card</option>
-                </select>
-                <button type="button" id="record-pay-btn" class="btn btn-primary btn-sm">+ Record</button>
-              </div>
+              ${Number(o.balance_due) > 0 ? `
+                <button type="button" id="edit-collect-btn" class="btn btn-pay btn-full" style="margin-bottom:8px; padding:10px;">
+                  ₹ Collect Balance (${fmtMoney(o.balance_due)}) / Mark Paid
+                </button>
+              ` : ""}
 
               ${payments.length ? `
-                <div style="margin-bottom:14px; font-size:12.5px;">
+                <div style="margin:10px 0; font-size:12px; border-top:1px solid var(--border); padding-top:8px;">
+                  <div style="font-weight:700; color:var(--muted); margin-bottom:5px;">PAYMENT HISTORY</div>
                   ${payments.map((p) => `
-                    <div style="display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px dashed var(--gold-border);">
+                    <div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dashed var(--border);">
                       <span>${esc(p.paid_at)} • ${esc(p.method)}</span>
                       <strong>${fmtMoney(p.amount)}</strong>
                     </div>
@@ -808,8 +1485,8 @@
                 </div>
               ` : ""}
 
-              <a class="btn btn-wa" style="width:100%;" target="_blank" rel="noopener" href="${buildWhatsAppLink(order.customer_phone, orderReadyMessage(order))}">
-                💬 Send Ready Alert on WhatsApp
+              <a class="btn btn-wa btn-full" target="_blank" rel="noopener" href="${buildWhatsAppLink(o.customer_phone, o.stage === "Ready" ? orderReadyMessage(o) : orderBillMessage(o))}">
+                💬 Send WhatsApp Bill + Track Link
               </a>
             </div>
           ` : ""}
@@ -817,116 +1494,93 @@
       </div>
     `;
 
-    $("back-to-dash").addEventListener("click", () => setView("dashboard"));
-    $("edit-print-btn").addEventListener("click", () => printJobSlip(order.id));
+    $("back-dash-btn").addEventListener("click", () => setView("dashboard"));
+    $("edit-copy-track").addEventListener("click", () => copyTrackingLink(o.id));
+    $("edit-print-btn").addEventListener("click", () => printJobSlip(o.id));
     $("tab-edit-meas").addEventListener("click", () => { state.editTab = "edit"; render(); });
     $("tab-hist-meas").addEventListener("click", () => { state.editTab = "history"; render(); });
 
-    // Live diff highlight when editing measurements
     el.querySelectorAll("[data-edit-meas]").forEach((inp) => {
       inp.addEventListener("input", () => {
         const key = inp.getAttribute("data-edit-meas");
         const orig = inp.getAttribute("data-orig");
-        const chip = $("diff-" + key);
+        const diff = $("diff-" + key);
         if (inp.value.trim() !== orig) {
           inp.classList.add("edited");
-          if (chip) {
-            chip.textContent = orig ? `Edited from ${orig}` : "Added";
-            chip.style.display = "inline-block";
-          }
+          if (diff) diff.textContent = orig ? `(was ${orig})` : "(new)";
         } else {
           inp.classList.remove("edited");
-          if (chip) chip.style.display = "none";
+          if (diff) diff.textContent = "";
         }
       });
     });
 
     if ($("edit-voice-btn")) setupVoiceButton($("edit-voice-btn"), $("edit-fit-notes"));
 
-    // Stage click
     el.querySelectorAll("[data-set-stage]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const st = btn.getAttribute("data-set-stage");
-        await API.updateStage(order.id, st, state.session);
-        await refreshData(true);
-        showToast(`Order ${order.id} moved to ${st}`);
-      });
+      btn.addEventListener("click", () => handleStageChangeRequest(o.id, btn.getAttribute("data-set-stage")));
     });
 
-    // Save changes
-    $("edit-save-btn").addEventListener("click", async () => {
-      const measurements = { ...(order.measurements || {}) };
+    $("edit-save-btn").addEventListener("click", () => {
+      const measurements = { ...(o.measurements || {}) };
       el.querySelectorAll("[data-edit-meas]").forEach((inp) => {
         measurements[inp.getAttribute("data-edit-meas")] = inp.value.trim();
       });
-      try {
-        await API.updateOrder({
-          id: order.id,
-          customer_name: $("edit-name").value.trim(),
-          customer_phone: $("edit-phone").value.trim(),
-          customer_style_notes: $("edit-style-notes").value.trim(),
-          garment_title: $("edit-title").value.trim(),
-          delivery_date: $("edit-delivery").value,
-          assigned_tailor: $("edit-tailor").value,
-          measurements,
-          fall_pico: $("edit-fall-pico") ? $("edit-fall-pico").checked : order.fall_pico,
-          fitting_notes: $("edit-fit-notes") ? $("edit-fit-notes").value.trim() : order.fitting_notes,
-          photos: state.editPhotos
-        }, state.session);
-        await refreshData(true);
-        showToast("Changes saved & measurement history updated!");
-      } catch (err) {
-        showToast("Update error: " + err.message);
-      }
+      API.updateOrderOptimistic(state.data, {
+        id: o.id,
+        customer_name: $("edit-name").value.trim(),
+        customer_phone: $("edit-phone").value.trim(),
+        customer_address: $("edit-address").value.trim(),
+        customer_style_notes: $("edit-style-notes").value.trim(),
+        garment_title: $("edit-title").value.trim(),
+        delivery_date: $("edit-delivery").value,
+        due_time: $("edit-due-time").value,
+        assigned_tailor: $("edit-tailor").value,
+        measurements,
+        fitting_notes: $("edit-fit-notes") ? $("edit-fit-notes").value.trim() : o.fitting_notes,
+        photos: state.editPhotos
+      }, state.session, (err) => showToast("Sync error: " + err.message));
+      render();
+      showToast("Order updated instantly!");
     });
 
-    // Alterations
-    $("add-alt-btn").addEventListener("click", async () => {
+    $("add-alt-btn").addEventListener("click", () => {
       const val = $("new-alt-input").value.trim();
       if (!val) return;
-      await API.addAlteration(order.id, val, state.session);
-      await refreshData(true);
+      API.addAlterationOptimistic(state.data, o.id, val, state.session, (err) => showToast("Sync error: " + err.message));
+      render();
       showToast("Trial alteration note added");
     });
     el.querySelectorAll("[data-toggle-alt]").forEach((chk) => {
-      chk.addEventListener("change", async () => {
-        await API.toggleAlteration(chk.getAttribute("data-toggle-alt"), chk.checked, state.session);
-        await refreshData(true);
+      chk.addEventListener("change", () => {
+        API.toggleAlterationOptimistic(state.data, chk.getAttribute("data-toggle-alt"), chk.checked, state.session, (err) => showToast("Sync error: " + err.message));
+        render();
       });
     });
 
-    // Photos
     $("edit-photo-input").addEventListener("change", async (e) => {
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
-      showToast("Uploading photo(s)...");
+      showToast("Compressing & uploading photo(s)...");
       for (const file of files) {
-        const url = await API.uploadPhoto(file, order.id, state.session);
+        const url = await API.uploadPhoto(file, o.id, state.session);
         state.editPhotos.push(url);
       }
       render();
     });
     el.querySelectorAll("[data-del-ephoto]").forEach((b) => {
-      b.addEventListener("click", () => {
-        state.editPhotos.splice(Number(b.getAttribute("data-del-ephoto")), 1);
-        render();
-      });
+      b.addEventListener("click", () => { state.editPhotos.splice(Number(b.getAttribute("data-del-ephoto")), 1); render(); });
     });
     bindLightbox(el);
 
-    // Record Payment
-    if ($("record-pay-btn")) {
-      $("record-pay-btn").addEventListener("click", async () => {
-        const amt = Number($("pay-amt-input").value);
-        if (!amt || amt <= 0) return showToast("Enter a valid payment amount");
-        await API.recordPayment(order.id, amt, $("pay-method-input").value, state.session);
-        await refreshData(true);
-        showToast(`Recorded ${fmtMoney(amt)} payment!`);
-      });
+    if ($("edit-collect-btn")) {
+      $("edit-collect-btn").addEventListener("click", () => openSettleModal(o.id, null));
     }
   }
 
+  // ============================================================
   // 4. PRODUCTION BOARD (KANBAN)
+  // ============================================================
   function renderProductionBoard(el) {
     const stages = ["Placed", "Cutting", "Stitching", "Trial", "Ready"];
     const tailors = (state.data.staff || []).filter((s) => s.role === "tailor");
@@ -941,8 +1595,8 @@
     el.innerHTML = `
       <div class="card-header">
         <div>
-          <h2 style="font-size:21px; color:var(--emerald-dark);">Live Workshop Production Board</h2>
-          <p style="font-size:13px; color:var(--muted);">Tap Next Stage to move garments forward across all connected devices.</p>
+          <h2 style="font-size:19px; font-weight:800;">Workshop Production Board</h2>
+          <p style="font-size:12.5px; color:var(--muted);">Instant 1-click stage progression. Moving Ready → Delivered triggers payment settlement automatically.</p>
         </div>
         ${state.session.role !== "tailor" ? `
           <select id="board-tailor-filter" class="btn btn-outline btn-sm">
@@ -964,70 +1618,135 @@
               </div>
               ${items.map((o) => `
                 <div class="kanban-card">
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <strong style="font-size:12px; color:var(--muted);">${esc(o.id)}</strong>
-                    ${isDelayRisk(o) ? `<span class="badge badge-risk">Due Soon</span>` : ""}
+                  <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                    <strong style="font-size:11.5px; color:var(--muted);">${esc(o.id)}</strong>
+                    ${isDelayRisk(o) ? `<span class="badge badge-risk">Urgent</span>` : ""}
                   </div>
                   <h4>${esc(o.garment_title)}</h4>
                   <div class="kanban-meta">
                     👤 ${esc(o.customer_name)}<br />
                     ✂️ ${esc(o.assigned_tailor || "Unassigned")}<br />
                     📅 Due: <strong>${esc(o.delivery_date)}</strong>
+                    ${state.session.role !== "tailor" && Number(o.balance_due) > 0 ? `<br />₹ Due: <strong style="color:var(--danger);">${fmtMoney(o.balance_due)}</strong>` : ""}
                   </div>
-                  <div style="display:flex; gap:6px;">
-                    <button class="btn btn-outline btn-sm" data-open-order="${esc(o.id)}">Details</button>
-                    <button class="btn btn-primary btn-sm" style="flex:1;" data-advance="${esc(o.id)}" data-next="${esc(nextSt)}">${esc(tLabel(nextSt, nextSt))} →</button>
+                  <div style="display:flex; gap:5px;">
+                    <button class="btn btn-outline btn-xs" data-open-order="${esc(o.id)}">Edit</button>
+                    <button class="btn btn-primary btn-xs" style="flex:1;" data-advance="${esc(o.id)}" data-next="${esc(nextSt)}">${esc(tLabel(nextSt, nextSt))} →</button>
                   </div>
                 </div>
-              `).join("") || `<p style="font-size:12px; color:var(--muted); text-align:center; padding:18px 0;">No items</p>`}
+              `).join("") || `<p style="font-size:12px; color:var(--muted); text-align:center; padding:18px 0;">Empty</p>`}
             </div>
           `;
         }).join("")}
       </div>
     `;
 
-    const tf = $("board-tailor-filter");
-    if (tf) tf.addEventListener("change", () => { state.boardTailorFilter = tf.value; render(); });
-    el.querySelectorAll("[data-open-order]").forEach((b) => {
-      b.addEventListener("click", () => openOrderEditor(b.getAttribute("data-open-order")));
-    });
+    if ($("board-tailor-filter")) {
+      $("board-tailor-filter").addEventListener("change", (e) => { state.boardTailorFilter = e.target.value; render(); });
+    }
+    el.querySelectorAll("[data-open-order]").forEach((b) => b.addEventListener("click", () => openOrderEditor(b.getAttribute("data-open-order"))));
     el.querySelectorAll("[data-advance]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const id = b.getAttribute("data-advance");
-        const next = b.getAttribute("data-next");
-        await API.updateStage(id, next, state.session);
-        await refreshData(true);
-        showToast(`${id} moved to ${next}`);
+      b.addEventListener("click", () => handleStageChangeRequest(b.getAttribute("data-advance"), b.getAttribute("data-next")));
+    });
+  }
+
+  // ============================================================
+  // 5. PRESET PRODUCTS & ADD-ONS CATALOG MANAGER
+  // ============================================================
+  function renderCatalog(el) {
+    const products = state.data.products || [];
+    const addons = state.data.addons || [];
+
+    el.innerHTML = `
+      <div class="grid-2" style="align-items:start;">
+        <!-- Preset Products -->
+        <div class="card">
+          <div class="card-header">
+            <h3>🏷️ Preset Products & Fixed Rates (${products.length})</h3>
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-outline btn-sm" id="cat-add-category">+ Category</button>
+              <button class="btn btn-primary btn-sm" id="cat-add-product">+ Add Product</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Category</th><th>Product Name</th><th>Fixed Rate</th><th></th></tr></thead>
+              <tbody>
+                ${products.map((p) => `
+                  <tr>
+                    <td><span class="badge stage-Placed">${esc(p.category)}</span></td>
+                    <td><strong>${esc(p.name)}</strong></td>
+                    <td><strong>${fmtMoney(p.rate)}</strong></td>
+                    <td><button class="btn btn-danger btn-xs" data-del-prod="${esc(p.id)}">✕</button></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Preset Add-ons -->
+        <div class="card">
+          <div class="card-header">
+            <h3>✨ Preset Add-ons (Pico, Fall, Lining) (${addons.length})</h3>
+            <button class="btn btn-primary btn-sm" id="cat-add-addon">+ Add Add-on</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Add-on Name</th><th>Fixed Rate</th><th></th></tr></thead>
+              <tbody>
+                ${addons.map((a) => `
+                  <tr>
+                    <td><strong>${esc(a.name)}</strong></td>
+                    <td><strong>${fmtMoney(a.rate)}</strong></td>
+                    <td><button class="btn btn-danger btn-xs" data-del-addon="${esc(a.id)}">✕</button></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+
+    $("cat-add-category").addEventListener("click", () => openQuickAddModal("category"));
+    $("cat-add-product").addEventListener("click", () => openQuickAddModal("product"));
+    $("cat-add-addon").addEventListener("click", () => openQuickAddModal("addon"));
+    el.querySelectorAll("[data-del-prod]").forEach((b) => {
+      b.addEventListener("click", () => {
+        API.deleteProductOptimistic(state.data, b.getAttribute("data-del-prod"), state.session, (err) => showToast("Sync error: " + err.message));
+        render();
+        showToast("Product removed");
+      });
+    });
+    el.querySelectorAll("[data-del-addon]").forEach((b) => {
+      b.addEventListener("click", () => {
+        API.deleteAddonOptimistic(state.data, b.getAttribute("data-del-addon"), state.session, (err) => showToast("Sync error: " + err.message));
+        render();
+        showToast("Add-on removed");
       });
     });
   }
 
-  // 5. CUSTOMERS DIRECTORY
+  // ============================================================
+  // 6. CUSTOMERS DIRECTORY
+  // ============================================================
   function renderCustomers(el) {
     const q = state.searchQuery.toLowerCase();
     const customers = (state.data.customers || []).filter((c) =>
-      !q || c.name.toLowerCase().includes(q) || String(c.phone).includes(q) || c.id.toLowerCase().includes(q)
+      !q || c.name.toLowerCase().includes(q) || String(c.phone).includes(q) || String(c.address || "").toLowerCase().includes(q)
     );
     const orders = state.data.orders || [];
 
     el.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <h3>Customer Directory (${customers.length})</h3>
+          <h3>Customers Directory (${customers.length})</h3>
           <button class="btn btn-primary btn-sm" id="cust-new-order-btn">+ New Order</button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr>
-                <th>Customer ID</th>
-                <th>Name & Phone</th>
-                <th>Style Notes</th>
-                <th>Orders</th>
-                <th>Pending Balance</th>
-                <th>Action</th>
-              </tr>
-            </thead>
+            <thead><tr><th>ID</th><th>Customer & Phone</th><th>Address</th><th>Orders</th><th>Pending</th><th>Action</th></tr></thead>
             <tbody>
               ${customers.map((c) => {
                 const cOrders = orders.filter((o) => o.customer_id === c.id);
@@ -1037,14 +1756,12 @@
                     <td><strong>${esc(c.id)}</strong></td>
                     <td>
                       <strong>${esc(c.name)}</strong> ${cOrders.length >= 2 ? `<span class="badge badge-vip">VIP</span>` : ""}<br />
-                      <span style="font-size:12px; color:var(--muted);">+91 ${esc(c.phone)}</span>
+                      <span style="font-size:11.5px; color:var(--muted);">+91 ${esc(c.phone)}</span>
                     </td>
-                    <td style="font-size:12.5px; max-width:260px;">${esc(c.style_notes || "-")}</td>
+                    <td style="font-size:12px;">${esc(c.address || "-")}</td>
                     <td><strong>${cOrders.length}</strong></td>
-                    <td><strong>${fmtMoney(pending)}</strong></td>
-                    <td>
-                      <button class="btn btn-outline btn-sm" data-quick-for="${esc(c.id)}">+ Quick Order</button>
-                    </td>
+                    <td><strong style="color:${pending > 0 ? "var(--danger)" : "var(--success)"};">${fmtMoney(pending)}</strong></td>
+                    <td><button class="btn btn-outline btn-xs" data-quick-for="${esc(c.id)}">+ Draft Order</button></td>
                   </tr>
                 `;
               }).join("")}
@@ -1058,13 +1775,24 @@
     el.querySelectorAll("[data-quick-for]").forEach((b) => {
       b.addEventListener("click", () => {
         const cust = customers.find((c) => c.id === b.getAttribute("data-quick-for"));
-        state.quickMatchedCustomer = cust || null;
+        state.draft = makeFreshDraft();
+        if (cust) {
+          state.draft.customer = cust;
+          state.draft.phone = cust.phone;
+          state.draft.name = cust.name;
+          state.draft.address = cust.address || "";
+          state.draft.style_notes = cust.style_notes || "";
+          const prev = (state.data.measurements || []).find((m) => m.customer_id === cust.id);
+          if (prev && prev.specs) state.draft.measurements = { ...prev.specs };
+        }
         setView("quick-order");
       });
     });
   }
 
-  // 6. TAILORS & PIECE-RATE WAGES
+  // ============================================================
+  // 7. TAILORS & WAGES
+  // ============================================================
   function renderTailors(el) {
     const role = state.session.role;
     const tailors = (state.data.staff || []).filter((s) => s.role === "tailor");
@@ -1072,57 +1800,54 @@
 
     el.innerHTML = `
       <div class="card">
-        <div class="card-header">
-          <h3>Tailors & Workshop Workload</h3>
-        </div>
+        <div class="card-header"><h3>✂️ Tailors Workload & Piece-Rate Wages</h3></div>
         <div class="kpi-grid">
           ${tailors.map((t) => {
             const assigned = orders.filter((o) => o.assigned_tailor === t.name);
             const active = assigned.filter((o) => !["Ready", "Delivered"].includes(o.stage)).length;
-            const completed = assigned.filter((o) => ["Ready", "Delivered"].includes(o.stage)).length;
-            const totalWages = assigned.reduce((s, o) => s + (Number(o.wage_rate) || 0), 0);
+            const done = assigned.filter((o) => ["Ready", "Delivered"].includes(o.stage)).length;
+            const wages = assigned.reduce((s, o) => s + (Number(o.wage_rate) || 0), 0);
             return `
               <div class="kpi-card">
-                <div class="kpi-top"><span class="kpi-label">✂️ ${esc(t.name)}</span><span class="badge stage-Stitching">${active} Active</span></div>
-                <div class="kpi-value">${role === "owner" ? fmtMoney(totalWages) : `${assigned.length} Jobs`}</div>
-                <div class="kpi-sub">Completed: ${completed} • Total Assigned: ${assigned.length}</div>
+                <div class="kpi-top"><span class="kpi-label">${esc(t.name)}</span><span class="badge stage-Stitching">${active} Active</span></div>
+                <div class="kpi-value">${role === "owner" ? fmtMoney(wages) : `${assigned.length} Jobs`}</div>
+                <div class="kpi-sub">Done: ${done} • Total Assigned: ${assigned.length}</div>
               </div>
             `;
           }).join("")}
         </div>
 
         ${role === "owner" ? `
-          <div style="border-top:1px solid var(--border); padding-top:16px; margin-top:8px;">
-            <h4 style="margin-bottom:10px; color:var(--emerald-dark);">Add New Tailor / Staff Login</h4>
-            <form id="add-staff-form" class="form-row">
-              <div class="field"><label>Name</label><input id="stf-name" required placeholder="e.g. Master Raju" /></div>
+          <div style="border-top:1px solid var(--border); padding-top:14px;">
+            <h4 style="margin-bottom:8px;">Add New Tailor / Staff PIN</h4>
+            <form id="add-staff-form" class="grid-4">
+              <div class="field"><label>Name *</label><input id="stf-name" required placeholder="Master Raju" /></div>
               <div class="field"><label>Role</label><select id="stf-role"><option value="tailor">Tailor</option><option value="front_desk">Front Desk</option><option value="owner">Owner</option></select></div>
-              <div class="field"><label>Login PIN</label><input id="stf-pin" required maxlength="6" placeholder="e.g. 6666" /></div>
-              <div class="field"><label>Phone</label><input id="stf-phone" placeholder="Mobile" /></div>
-              <div class="field" style="display:flex; align-items:end;"><button type="submit" class="btn btn-primary" style="width:100%;">+ Add Staff</button></div>
+              <div class="field"><label>Login PIN *</label><input id="stf-pin" required maxlength="6" placeholder="6666" /></div>
+              <div class="field" style="display:flex; align-items:end;"><button type="submit" class="btn btn-primary btn-full">+ Add Staff</button></div>
             </form>
           </div>
         ` : ""}
       </div>
     `;
 
-    const sf = $("add-staff-form");
-    if (sf) {
-      sf.addEventListener("submit", async (e) => {
+    if ($("add-staff-form")) {
+      $("add-staff-form").addEventListener("submit", (e) => {
         e.preventDefault();
-        await API.addStaff({
+        API.addStaffOptimistic(state.data, {
           name: $("stf-name").value.trim(),
           role: $("stf-role").value,
-          pin: $("stf-pin").value.trim(),
-          phone: $("stf-phone").value.trim()
-        }, state.session);
-        await refreshData(true);
-        showToast("Staff member added!");
+          pin: $("stf-pin").value.trim()
+        }, state.session, (err) => showToast("Sync error: " + err.message));
+        render();
+        showToast("Staff added!");
       });
     }
   }
 
-  // 7. PAYMENTS & REPORTS (OWNER ONLY)
+  // ============================================================
+  // 8. BILLING, PENDING SETTLEMENTS & REPORTS (OWNER)
+  // ============================================================
   function renderPayments(el) {
     const orders = state.data.orders || [];
     const payments = state.data.payments || [];
@@ -1133,45 +1858,55 @@
 
     el.innerHTML = `
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Total Order Value</div><div class="kpi-value">${fmtMoney(totalRev)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Total Billed</div><div class="kpi-value">${fmtMoney(totalRev)}</div></div>
         <div class="kpi-card"><div class="kpi-label">Total Collected</div><div class="kpi-value" style="color:var(--success);">${fmtMoney(totalCollected)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Pending Balances (Udhaar)</div><div class="kpi-value" style="color:var(--danger);">${fmtMoney(totalPending)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Pending Balance (Udhaar)</div><div class="kpi-value" style="color:var(--danger);">${fmtMoney(totalPending)}</div></div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h3>Pending Customer Balances (${unpaid.length})</h3>
-          <button class="btn btn-outline btn-sm" id="export-csv-btn">⬇️ Export Orders CSV</button>
+          <h3>Pending Customer Bills (${unpaid.length}) — Settle Any Order (Including Delivered)</h3>
+          <button class="btn btn-outline btn-sm" id="export-csv-btn">⬇️ Export CSV</button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Order</th><th>Customer</th><th>Total</th><th>Paid</th><th>Balance Due</th><th>Remind</th></tr></thead>
+            <thead><tr><th>Order</th><th>Customer</th><th>Stage</th><th>Total</th><th>Paid</th><th>Balance Due</th><th>Actions</th></tr></thead>
             <tbody>
               ${unpaid.map((o) => `
                 <tr>
                   <td><strong>${esc(o.id)}</strong></td>
-                  <td>${esc(o.customer_name)} (+91 ${esc(o.customer_phone)})</td>
+                  <td>${esc(o.customer_name)}<br /><span style="font-size:11.5px; color:var(--muted);">+91 ${esc(o.customer_phone)}</span></td>
+                  <td><span class="badge stage-${esc(o.stage)}">${esc(o.stage)}</span></td>
                   <td>${fmtMoney(o.total_amount)}</td>
                   <td>${fmtMoney(o.advance_paid)}</td>
                   <td><strong style="color:var(--danger);">${fmtMoney(o.balance_due)}</strong></td>
                   <td>
-                    <a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="${buildWhatsAppLink(o.customer_phone, orderReadyMessage(o))}">💬 WhatsApp</a>
+                    <div style="display:flex; gap:6px;">
+                      <button class="btn btn-pay btn-xs" data-pay-bill="${esc(o.id)}">₹ Mark Paid / Collect</button>
+                      <a class="btn btn-wa btn-xs" target="_blank" rel="noopener" href="${buildWhatsAppLink(o.customer_phone, orderReadyMessage(o))}">💬</a>
+                    </div>
                   </td>
                 </tr>
-              `).join("") || `<tr><td colspan="6" style="color:var(--muted);">All orders are fully paid!</td></tr>`}
+              `).join("") || `<tr><td colspan="7" style="color:var(--success); font-weight:600; text-align:center; padding:18px;">✓ All orders are fully paid!</td></tr>`}
             </tbody>
           </table>
         </div>
       </div>
 
       <div class="card">
-        <h3 style="margin-bottom:12px;">Recent Payment Ledger</h3>
+        <h3 style="margin-bottom:10px;">Recent Payment Ledger</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Date</th><th>Order ID</th><th>Method</th><th>Amount</th></tr></thead>
+            <thead><tr><th>Date</th><th>Order ID</th><th>Method</th><th>Note</th><th>Amount</th></tr></thead>
             <tbody>
               ${payments.map((p) => `
-                <tr><td>${esc(p.paid_at)}</td><td><strong>${esc(p.order_id)}</strong></td><td>${esc(p.method)}</td><td><strong>${fmtMoney(p.amount)}</strong></td></tr>
+                <tr>
+                  <td>${esc(p.paid_at)}</td>
+                  <td><strong>${esc(p.order_id)}</strong></td>
+                  <td>${esc(p.method)}</td>
+                  <td style="font-size:12px; color:var(--muted);">${esc(p.note || "-")}</td>
+                  <td><strong style="color:var(--success);">${fmtMoney(p.amount)}</strong></td>
+                </tr>
               `).join("")}
             </tbody>
           </table>
@@ -1179,47 +1914,43 @@
       </div>
     `;
 
+    el.querySelectorAll("[data-pay-bill]").forEach((b) => {
+      b.addEventListener("click", () => openSettleModal(b.getAttribute("data-pay-bill"), null));
+    });
     $("export-csv-btn").addEventListener("click", () => {
-      const headers = ["Order ID", "Customer", "Phone", "Garment", "Tailor", "Stage", "Delivery Date", "Total", "Paid", "Balance"];
+      const headers = ["Order ID", "Customer", "Phone", "Garment", "Tailor", "Stage", "Payment Status", "Delivery Date", "Total", "Paid", "Balance"];
       const rows = orders.map((o) => [
         o.id, o.customer_name, o.customer_phone, o.garment_title, o.assigned_tailor,
-        o.stage, o.delivery_date, o.total_amount, o.advance_paid, o.balance_due
+        o.stage, o.payment_status, o.delivery_date, o.total_amount, o.advance_paid, o.balance_due
       ]);
       const csv = [headers, ...rows].map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `Kalanjali_Orders_${todayStr()}.csv`;
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+      a.download = `Kalanjali_Orders_${todayStr(0)}.csv`;
       a.click();
     });
   }
 
   // ============================================================
-  // UTILITIES: VOICE NOTE, LIGHTBOX, PRINT JOB SLIP
+  // UTILITIES: VOICE, LIGHTBOX, PRINT JOB SLIP WITH QR
   // ============================================================
-  function setupVoiceButton(btn, targetInput) {
+  function setupVoiceButton(btn, targetInput, onTranscript) {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     btn.addEventListener("click", () => {
-      if (!SpeechRec) {
-        showToast("Voice dictation requires Chrome or Edge browser.");
-        return;
-      }
+      if (!SpeechRec) return showToast("Voice notes require Chrome or Edge.");
       const rec = new SpeechRec();
       rec.lang = "en-IN";
-      rec.interimResults = false;
       btn.classList.add("listening");
       btn.textContent = "🎙️ Listening...";
       rec.start();
       rec.onresult = (event) => {
-        const transcript = event.results[0][0].transcript;
-        targetInput.value = (targetInput.value ? targetInput.value + ", " : "") + transcript;
-        showToast("Voice note added!");
+        const text = event.results[0][0].transcript;
+        targetInput.value = (targetInput.value ? targetInput.value + ", " : "") + text;
+        if (onTranscript) onTranscript(targetInput.value);
+        showToast("Voice note captured!");
       };
-      rec.onerror = () => showToast("Could not capture voice. Please try again.");
-      rec.onend = () => {
-        btn.classList.remove("listening");
-        btn.textContent = "🎙️ Voice Note";
-      };
+      rec.onerror = () => showToast("Voice capture failed.");
+      rec.onend = () => { btn.classList.remove("listening"); btn.textContent = "🎙️ Voice Note"; };
     });
   }
 
@@ -1236,45 +1967,49 @@
     const o = (state.data.orders || []).find((x) => x.id === orderId);
     if (!o) return;
     const alts = (state.data.alterations || []).filter((a) => a.order_id === o.id);
-    const fields = CFG.GARMENT_TEMPLATES[o.garment_type] || [];
+    const fields = CFG.MEASUREMENT_TEMPLATES[o.garment_type] || CFG.MEASUREMENT_TEMPLATES["Blouse"];
+    const trackUrl = getTrackingUrl(o.id);
+
     $("print-slip-area").innerHTML = `
       <div class="slip-box">
-        <div style="display:flex; justify-content:space-between; border-bottom:2px solid #000; padding-bottom:10px; margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #000; padding-bottom:10px; margin-bottom:10px;">
           <div>
             <h2 style="margin:0;">${esc(CFG.BOUTIQUE_NAME)} — TAILOR JOB SLIP</h2>
-            <div>Order ID: <strong>${esc(o.id)}</strong> &nbsp;|&nbsp; Tailor: <strong>${esc(o.assigned_tailor || "-")}</strong></div>
+            <div>Order: <strong>${esc(o.id)}</strong> &nbsp;|&nbsp; Tailor: <strong>${esc(o.assigned_tailor || "-")}</strong> &nbsp;|&nbsp; Due: <strong>${esc(o.delivery_date)}</strong></div>
           </div>
-          <div style="text-align:right;">
-            <div><strong>Delivery Date:</strong> ${esc(o.delivery_date)}</div>
-            <div><strong>Stage:</strong> ${esc(o.stage)}</div>
-          </div>
+          <img src="${qrImgUrl(trackUrl)}" style="width:74px; height:74px;" alt="QR" />
         </div>
-        <div style="margin-bottom:10px;">
+        <div style="margin-bottom:8px;">
           <strong>Customer:</strong> ${esc(o.customer_name)} &nbsp;|&nbsp;
-          <strong>Garment:</strong> ${esc(o.garment_title)} &nbsp;|&nbsp;
-          <strong>Fall & Pico:</strong> ${o.fall_pico ? "YES" : "NO"}
+          <strong>Garment:</strong> ${esc(o.garment_title)}
         </div>
+        ${(o.items && o.items.length) ? `
+          <div style="margin-bottom:8px; font-size:12.5px;">
+            <strong>Items & Add-ons:</strong> ${o.items.map((it) => `${esc(it.product_name)} ×${it.qty}${it.addons.length ? " [" + it.addons.map((a) => esc(a.name)).join(", ") + "]" : ""}`).join(" | ")}
+          </div>
+        ` : ""}
         <div class="slip-grid">
           ${fields.map((f) => `
             <div class="slip-cell"><strong>${esc(tLabel(f.key, f.label))}:</strong> ${esc((o.measurements && o.measurements[f.key]) || "-")}</div>
           `).join("")}
         </div>
-        <div style="margin-top:10px;"><strong>Style Tags:</strong> ${(o.style_tags || []).map(esc).join(", ") || "-"}</div>
         <div style="margin-top:8px;"><strong>Stitching Notes:</strong> ${esc(o.fitting_notes || "-")}</div>
-        ${alts.length ? `<div style="margin-top:8px;"><strong>Trial Alterations:</strong> ${alts.map((a) => esc(a.notes)).join(" | ")}</div>` : ""}
+        ${alts.length ? `<div style="margin-top:6px;"><strong>Trial Alterations:</strong> ${alts.map((a) => esc(a.notes)).join(" | ")}</div>` : ""}
       </div>
     `;
     window.print();
   }
 
   // ============================================================
-  // INIT & GLOBAL EVENTS
+  // INIT
   // ============================================================
   function init() {
     $("header-boutique-name").textContent = CFG.BOUTIQUE_NAME;
     $("header-date").textContent = new Date().toLocaleDateString("en-IN", {
       weekday: "long", year: "numeric", month: "short", day: "numeric"
     });
+
+    API.onSyncChange(({ busy }) => updateSyncPill(busy));
 
     const savedLang = localStorage.getItem("kalanjali_lang") || "en";
     $("lang-select").value = savedLang;
@@ -1283,42 +2018,44 @@
       render();
     });
 
-    // Login Handler
+    function enterApp(user) {
+      state.session = user;
+      sessionStorage.setItem("kalanjali_session", JSON.stringify(user));
+      $("login-screen").style.display = "none";
+      $("app-shell").style.display = "flex";
+      applyRoleVisibility();
+
+      // Instant Stale-While-Revalidate render (< 20 ms!)
+      const cached = API.getCachedData();
+      if (cached) {
+        state.data = cached;
+        render();
+      }
+      syncFromCloud(true);
+      clearInterval(state.refreshTimer);
+      if (API.isCloudMode()) {
+        state.refreshTimer = setInterval(() => syncFromCloud(true), CFG.AUTO_REFRESH_MS);
+      }
+    }
+
     $("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       $("login-error").textContent = "";
       try {
-        const pin = $("pin-input").value.trim();
-        const user = await API.login(pin);
-        state.session = user;
-        sessionStorage.setItem("kalanjali_session", JSON.stringify(user));
-        $("login-screen").style.display = "none";
-        $("app-shell").style.display = "flex";
-        applyRoleVisibility();
-        await refreshData(true);
-        startAutoRefresh();
+        const user = await API.login($("pin-input").value.trim());
+        enterApp(user);
       } catch (err) {
         $("login-error").textContent = err.message;
       }
     });
 
-    // Restore session on reload
     const cachedSession = sessionStorage.getItem("kalanjali_session");
     if (cachedSession) {
-      try {
-        state.session = JSON.parse(cachedSession);
-        $("login-screen").style.display = "none";
-        $("app-shell").style.display = "flex";
-        applyRoleVisibility();
-        refreshData(true);
-        startAutoRefresh();
-      } catch (e) {}
+      try { enterApp(JSON.parse(cachedSession)); } catch (e) {}
     }
 
-    // Navigation
-    document.querySelectorAll(".nav-item").forEach((btn) => {
-      btn.addEventListener("click", () => setView(btn.getAttribute("data-view")));
-    });
+    // Nav & Global Listeners
+    document.querySelectorAll(".nav-item").forEach((btn) => btn.addEventListener("click", () => setView(btn.getAttribute("data-view"))));
     $("sidebar-quick-btn").addEventListener("click", () => setView("quick-order"));
     $("menu-toggle").addEventListener("click", () => $("sidebar").classList.toggle("open"));
     $("logout-btn").addEventListener("click", () => {
@@ -1330,58 +2067,48 @@
       $("pin-input").value = "";
     });
 
-    // Global Search
     $("global-search").addEventListener("input", (e) => {
       state.searchQuery = e.target.value.trim();
       if (!["dashboard", "customers"].includes(state.view)) setView("dashboard");
       else render();
     });
+    $("refresh-btn").addEventListener("click", () => syncFromCloud(false));
 
-    // Manual Sync
-    $("refresh-btn").addEventListener("click", () => refreshData(false));
+    // Modals Close
+    $("close-settle-btn").addEventListener("click", () => $("settle-modal").classList.remove("open"));
+    $("close-quick-modal-btn").addEventListener("click", () => $("quick-modal").classList.remove("open"));
+    $("close-settings-btn").addEventListener("click", () => $("settings-modal").classList.remove("open"));
+    $("close-lightbox-btn").addEventListener("click", () => $("lightbox-modal").classList.remove("open"));
 
-    // Settings Modal
     $("sync-status-btn").addEventListener("click", () => {
       $("settings-api-url").value = API.getApiUrl();
       $("settings-feedback").textContent = "";
       $("settings-modal").classList.add("open");
     });
-    $("close-settings-btn").addEventListener("click", () => $("settings-modal").classList.remove("open"));
-    $("close-lightbox-btn").addEventListener("click", () => $("lightbox-modal").classList.remove("open"));
-
     $("test-connect-btn").addEventListener("click", async () => {
       const url = $("settings-api-url").value.trim();
       $("settings-feedback").textContent = "Testing connection...";
       try {
         const res = await API.testConnection(url);
-        $("settings-feedback").style.color = "#1D7A4F";
-        $("settings-feedback").textContent = "✓ Connected successfully: " + (res.app || "API Ready");
+        $("settings-feedback").style.color = "var(--success)";
+        $("settings-feedback").textContent = "✓ Connected: " + (res.app || "API OK");
       } catch (err) {
-        $("settings-feedback").style.color = "#B9382C";
-        $("settings-feedback").textContent = "✕ Connection failed: " + err.message;
+        $("settings-feedback").style.color = "var(--danger)";
+        $("settings-feedback").textContent = "✕ Error: " + err.message;
       }
     });
-
     $("save-settings-btn").addEventListener("click", async () => {
       API.setApiUrl($("settings-api-url").value.trim());
       $("settings-modal").classList.remove("open");
-      updateSyncPill();
-      await refreshData(false);
+      updateSyncPill(false);
+      await syncFromCloud(false);
     });
-
-    $("reset-demo-btn").addEventListener("click", async () => {
-      API.resetDemoData();
+    $("reset-demo-btn").addEventListener("click", () => {
+      state.data = API.resetDemoData();
       $("settings-modal").classList.remove("open");
-      await refreshData(false);
-      showToast("Demo data restored");
+      render();
+      showToast("Local demo data reset!");
     });
-  }
-
-  function startAutoRefresh() {
-    clearInterval(state.refreshTimer);
-    if (API.isCloudMode()) {
-      state.refreshTimer = setInterval(() => refreshData(true), CFG.AUTO_REFRESH_MS);
-    }
   }
 
   document.addEventListener("DOMContentLoaded", init);

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Track Your Order — Kalanjali Fashion Designer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root { --teal: #0F766E; --teal-soft: #E6F4F1; --bg: #F3F7F6; --text: #0F172A; --muted: #64748B; --border: #DCE5E3; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; padding: 20px 14px; }
+    .wrap { max-width: 560px; margin: 0 auto; }
+    .header { text-align: center; margin-bottom: 18px; }
+    .logo { width: 52px; height: 52px; margin: 0 auto 10px; border-radius: 13px; background: var(--teal); color: #FFF; font-size: 24px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+    .header h1 { font-size: 20px; font-weight: 800; }
+    .header p { font-size: 13px; color: var(--muted); }
+    .card { background: #FFF; border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 4px 16px rgba(15,23,42,0.06); margin-bottom: 14px; }
+    .search-row { display: flex; gap: 8px; }
+    .search-row input { flex: 1; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 9px; font-size: 14px; text-transform: uppercase; outline: none; }
+    .search-row input:focus { border-color: var(--teal); }
+    .btn { padding: 10px 16px; border: none; border-radius: 9px; background: var(--teal); color: #FFF; font-weight: 700; font-size: 13.5px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .btn-wa { background: #16A34A; width: 100%; margin-top: 12px; }
+    .order-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+    .badge { padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--teal-soft); color: var(--teal); }
+    .badge-paid { background: #ECFDF5; color: #059669; }
+    .badge-due { background: #FEF2F2; color: #DC2626; }
+    .timeline { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
+    .step { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: #FAFCFB; }
+    .step.done { background: var(--teal-soft); border-color: #B6E0D9; }
+    .step.current { background: var(--teal); color: #FFF; border-color: var(--teal); }
+    .step-dot { width: 24px; height: 24px; border-radius: 50%; background: rgba(0,0,0,0.08); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; flex-shrink: 0; }
+    .step.done .step-dot { background: var(--teal); color: #FFF; }
+    .step.current .step-dot { background: #FFF; color: var(--teal); }
+    .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; font-size: 13px; }
+    .meta-box { background: #F8FAFC; border: 1px solid var(--border); border-radius: 9px; padding: 10px; }
+    .meta-box span { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
+    .meta-box strong { font-size: 14px; }
+    .item-line { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-top: 8px; font-size: 13px; display: flex; justify-content: space-between; }
+    .err { text-align: center; color: #DC2626; font-weight: 600; padding: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="logo">K</div>
+      <h1 id="shop-name">Kalanjali Fashion Designer</h1>
+      <p>Live Boutique Order Tracking</p>
+    </div>
+
+    <div class="card">
+      <form id="track-form" class="search-row">
+        <input id="order-code-input" type="text" placeholder="Enter Order ID (e.g. KAL-1001)" required />
+        <button type="submit" class="btn">Track</button>
+      </form>
+    </div>
+
+    <div id="track-result"></div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script>
+    (function() {
+      const CFG = window.KALANJALI_CONFIG;
+      document.getElementById("shop-name").textContent = CFG.BOUTIQUE_NAME;
+      const STAGES = [
+        { id: "Placed", label: "Order Confirmed", desc: "Your measurements & fabric have been logged." },
+        { id: "Cutting", label: "Master Cutting", desc: "Fabric is on the cutting table." },
+        { id: "Stitching", label: "Stitching & Work", desc: "Tailor is crafting your outfit." },
+        { id: "Trial", label: "Quality Check / Trial", desc: "Final finishing & trial verification." },
+        { id: "Ready", label: "Ready for Pickup", desc: "Your outfit is pressed and ready!" },
+        { id: "Delivered", label: "Delivered", desc: "Order handed over. Thank you!" }
+      ];
+
+      function esc(s) {
+        return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+      }
+      function fmtMoney(n) { return CFG.CURRENCY + Number(n || 0).toLocaleString("en-IN"); }
+
+      async function lookupOrder(orderId) {
+        const out = document.getElementById("track-result");
+        const code = String(orderId || "").trim().toUpperCase();
+        if (!code) return;
+        out.innerHTML = `<div class="card" style="text-align:center; color:var(--muted);">Fetching live status for <strong>${esc(code)}</strong>...</div>`;
+
+        const params = new URLSearchParams(window.location.search);
+        const apiUrl = (params.get("api") || localStorage.getItem("kalanjali_api_url") || CFG.APPS_SCRIPT_URL || "").trim();
+
+        let order = null;
+        if (apiUrl.startsWith("https://script.google.com/")) {
+          try {
+            const res = await fetch(`${apiUrl}?action=track&order=${encodeURIComponent(code)}`, { redirect: "follow" });
+            const json = await res.json();
+            if (json.ok && json.order) order = json.order;
+          } catch (e) {}
+        }
+
+        // Local preview fallback (works when previewing on same browser without Sheets connected)
+        if (!order) {
+          for (const key of ["kalanjali_cloud_cache_v2", "kalanjali_db_v2"]) {
+            try {
+              const raw = localStorage.getItem(key);
+              if (!raw) continue;
+              const db = JSON.parse(raw);
+              const found = (db.orders || []).find(o => String(o.id).toUpperCase() === code);
+              if (found) { order = found; break; }
+            } catch (e) {}
+          }
+        }
+
+        if (!order) {
+          out.innerHTML = `<div class="card err">Order <strong>${esc(code)}</strong> was not found. Please check your Order ID or contact ${esc(CFG.BOUTIQUE_NAME)}.</div>`;
+          return;
+        }
+
+        const stageIdx = Math.max(0, STAGES.findIndex(s => s.id === order.stage));
+        const paid = Number(order.balance_due || 0) <= 0;
+        const items = Array.isArray(order.items) && order.items.length
+          ? order.items
+          : [{ product_name: order.garment_title || order.garment_type, qty: 1, addons: [], item_total: order.total_amount }];
+
+        out.innerHTML = `
+          <div class="card">
+            <div class="order-top">
+              <div>
+                <div style="font-size:12px; color:var(--muted); font-weight:600;">ORDER ID</div>
+                <div style="font-size:20px; font-weight:800; color:var(--teal);">${esc(order.id)}</div>
+              </div>
+              <span class="badge">${esc(order.stage)}</span>
+            </div>
+
+            <div style="font-size:14px; margin-bottom:4px;">Hello <strong>${esc(order.customer_name)}</strong>,</div>
+            <div style="font-size:13px; color:var(--muted);">Here is the live progress of your boutique order:</div>
+
+            <div class="timeline">
+              ${STAGES.map((st, idx) => `
+                <div class="step ${idx < stageIdx ? "done" : idx === stageIdx ? "current" : ""}">
+                  <div class="step-dot">${idx < stageIdx ? "✓" : idx + 1}</div>
+                  <div>
+                    <div style="font-weight:700; font-size:13.5px;">${st.label}</div>
+                    <div style="font-size:11.5px; opacity:${idx === stageIdx ? "0.92" : "0.75"};">${st.desc}</div>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+
+            <div class="meta-grid">
+              <div class="meta-box">
+                <span>DELIVERY DATE</span>
+                <strong>${esc(order.delivery_date || "-")} ${order.due_time ? "• " + esc(order.due_time) : ""}</strong>
+              </div>
+              <div class="meta-box">
+                <span>PAYMENT STATUS</span>
+                <strong style="color:${paid ? "#059669" : "#DC2626"};">${paid ? "Fully Paid ✓" : "Balance: " + fmtMoney(order.balance_due)}</strong>
+              </div>
+            </div>
+
+            <div style="margin-top:14px;">
+              <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:4px;">ITEMS IN THIS ORDER</div>
+              ${items.map(it => `
+                <div class="item-line">
+                  <div>
+                    <strong>${esc(it.product_name)}</strong> × ${it.qty || 1}
+                    ${(it.addons && it.addons.length) ? `<div style="font-size:11.5px; color:var(--muted);">Add-ons: ${it.addons.map(a => esc(a.name)).join(", ")}</div>` : ""}
+                  </div>
+                  <strong>${fmtMoney(it.item_total)}</strong>
+                </div>
+              `).join("")}
+            </div>
+
+            ${CFG.BOUTIQUE_PHONE ? `
+              <a class="btn btn-wa" target="_blank" rel="noopener" href="https://wa.me/${CFG.WHATSAPP_COUNTRY_CODE}${CFG.BOUTIQUE_PHONE.replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent('Hi ' + CFG.BOUTIQUE_NAME + ', I have a question regarding my Order ' + order.id)}">
+                💬 Message ${esc(CFG.BOUTIQUE_NAME)} on WhatsApp
+              </a>
+            ` : ""}
+          </div>
+        `;
+      }
+
+      document.getElementById("track-form").addEventListener("submit", function(e) {
+        e.preventDefault();
+        const code = document.getElementById("order-code-input").value.trim().toUpperCase();
+        const url = new URL(window.location.href);
+        url.searchParams.set("order", code);
+        window.history.replaceState({}, "", url.toString());
+        lookupOrder(code);
+      });
+
+      const initialCode = new URLSearchParams(window.location.search).get("order");
+      if (initialCode) {
+        document.getElementById("order-code-input").value = initialCode.toUpperCase();
+        lookupOrder(initialCode);
+      }
+    })();
+  </script>
+</body>
+</html>

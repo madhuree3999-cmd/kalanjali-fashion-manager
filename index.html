@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kalanjali Fashion Designer — Boutique Management App</title>
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#0E3B2C" />
+  <meta name="theme-color" content="#0F766E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -16,49 +16,51 @@
   <!-- PIN Login Screen -->
   <div id="login-screen" class="login-screen">
     <div class="login-card">
-      <div class="login-emblem">K</div>
-      <h1 class="serif">Kalanjali Fashion Designer</h1>
-      <p class="sub">Enter your Staff PIN to open the Boutique App</p>
+      <div class="login-logo">K</div>
+      <h1>Kalanjali Fashion Designer</h1>
+      <p class="sub">Enter your Staff PIN to access the Boutique Workspace</p>
       <form id="login-form">
         <input id="pin-input" class="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••" required autofocus />
-        <button type="submit" class="btn btn-primary" style="width:100%; padding:12px;">Unlock Dashboard</button>
+        <button type="submit" class="btn btn-primary btn-full" style="padding:11px;">Sign In</button>
       </form>
-      <div id="login-error" style="color:#B9382C; font-size:12.5px; margin-top:10px;"></div>
+      <div id="login-error" style="color:var(--danger); font-size:12.5px; margin-top:8px;"></div>
       <div class="demo-pins">
-        <strong>Default PINs (editable in Google Sheets Staff tab):</strong>
+        <strong>Default Staff PINs (editable in Google Sheets Staff tab):</strong><br />
         Owner: <code>1234</code> &nbsp;•&nbsp; Front Desk: <code>2222</code> &nbsp;•&nbsp; Tailor: <code>3333</code>
       </div>
     </div>
   </div>
 
-  <!-- Main Application Shell -->
+  <!-- Main Workspace -->
   <div id="app-shell" class="app-shell" style="display:none;">
     <aside id="sidebar" class="sidebar">
       <div class="brand-box">
-        <div class="brand-crest">K</div>
-        <div class="brand-title">KALANJALI</div>
-        <div class="brand-sub">Fashion Designer</div>
-        <span class="brand-pill">MANAGEMENT APP</span>
+        <div class="brand-badge">K</div>
+        <div>
+          <div class="brand-title">Kalanjali</div>
+          <div class="brand-sub">Fashion Designer</div>
+        </div>
       </div>
 
-      <nav class="nav-list" id="nav-list">
-        <button class="nav-item active" data-view="dashboard"><span>📊</span> Dashboard</button>
-        <button class="nav-item" data-view="quick-order" data-roles="owner,front_desk"><span>➕</span> Quick Order</button>
-        <button class="nav-item" data-view="customers" data-roles="owner,front_desk"><span>👥</span> Customers</button>
-        <button class="nav-item" data-view="board"><span>🧵</span> Production Board</button>
-        <button class="nav-item" data-view="tailors"><span>✂️</span> Tailors & Wages</button>
-        <button class="nav-item" data-view="payments" data-roles="owner"><span>💳</span> Payments & Reports</button>
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="dashboard">📊 Dashboard</button>
+        <button class="nav-item" data-view="quick-order" data-roles="owner,front_desk">➕ New Order</button>
+        <button class="nav-item" data-view="board">🧵 Production Board</button>
+        <button class="nav-item" data-view="customers" data-roles="owner,front_desk">👥 Customers</button>
+        <button class="nav-item" data-view="catalog" data-roles="owner,front_desk">🏷️ Products & Add-ons</button>
+        <button class="nav-item" data-view="tailors">✂️ Tailors & Wages</button>
+        <button class="nav-item" data-view="payments" data-roles="owner">💳 Billing & Reports</button>
       </nav>
 
       <div class="sidebar-footer">
         <div class="user-card">
           <div>
-            <div class="user-name" id="sidebar-user-name">Admin / Owner</div>
+            <div class="user-name" id="sidebar-user-name">Admin</div>
             <div class="user-role" id="sidebar-user-role">OWNER</div>
           </div>
-          <button id="logout-btn" class="btn btn-sm" style="background:rgba(255,255,255,0.12); color:#FFF;" title="Switch Staff">Exit</button>
+          <button id="logout-btn" class="btn btn-outline btn-xs">Logout</button>
         </div>
-        <button id="sidebar-quick-btn" class="btn-gold-full">⚡ Quick Order Intake</button>
+        <button id="sidebar-quick-btn" class="btn btn-primary btn-full">⚡ + Quick Order</button>
       </div>
     </aside>
 
@@ -74,7 +76,7 @@
 
         <div class="search-box">
           <span class="icon">🔍</span>
-          <input id="global-search" type="text" placeholder="Search customer, order ID, phone number..." />
+          <input id="global-search" type="text" placeholder="Search customer, order ID, phone..." />
         </div>
 
         <div class="topbar-right">
@@ -85,9 +87,9 @@
           </select>
           <button id="sync-status-btn" class="sync-pill local" title="Configure Google Sheets & Drive Sync">
             <span class="dot"></span>
-            <span id="sync-status-text">Local Preview Mode</span>
+            <span id="sync-status-text">Local Preview</span>
           </button>
-          <button id="refresh-btn" class="btn btn-outline btn-sm" title="Sync latest data">🔄 Sync</button>
+          <button id="refresh-btn" class="btn btn-outline btn-sm">🔄 Sync</button>
         </div>
       </header>
 
@@ -95,26 +97,48 @@
     </div>
   </div>
 
-  <!-- Settings / Google Sheets Connection Modal -->
+  <!-- Delivery & Payment Settlement Modal (Solves Delivered + Pending Billing!) -->
+  <div id="settle-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="card-header">
+        <h3 id="settle-title">Settle Bill & Mark Delivered</h3>
+        <button class="btn btn-outline btn-xs" id="close-settle-btn">✕</button>
+      </div>
+      <div id="settle-body"></div>
+    </div>
+  </div>
+
+  <!-- Quick Add Category / Product / Add-on Modal -->
+  <div id="quick-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="card-header">
+        <h3 id="quick-modal-title">Add Item</h3>
+        <button class="btn btn-outline btn-xs" id="close-quick-modal-btn">✕</button>
+      </div>
+      <div id="quick-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
   <div id="settings-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
-        <h3>Google Sheets & Drive Sync Settings</h3>
-        <button class="btn btn-outline btn-sm" id="close-settings-btn">✕</button>
+        <h3>Google Sheets & Drive Sync</h3>
+        <button class="btn btn-outline btn-xs" id="close-settings-btn">✕</button>
       </div>
-      <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">
-        Paste your deployed <strong>Google Apps Script Web App URL</strong> below to sync orders, measurements, and Google Drive photos across all phones and PCs for free.
+      <p style="font-size:12.5px; color:var(--muted); margin-bottom:12px;">
+        Paste your deployed <strong>Google Apps Script Web App URL</strong> (ends in <code>/exec</code>) to sync orders, products, add-ons, tracking links, and Google Drive photos across all devices.
       </p>
-      <div class="field" style="margin-bottom:14px;">
+      <div class="field">
         <label>Google Apps Script Web App URL</label>
         <input id="settings-api-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
       </div>
-      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; margin-bottom:10px;">
         <button id="test-connect-btn" class="btn btn-outline">Test Connection</button>
-        <button id="save-settings-btn" class="btn btn-primary">Save & Sync Now</button>
-        <button id="reset-demo-btn" class="btn btn-danger">Reset Local Demo Data</button>
+        <button id="save-settings-btn" class="btn btn-primary">Save & Sync</button>
+        <button id="reset-demo-btn" class="btn btn-danger">Reset Demo Data</button>
       </div>
-      <div id="settings-feedback" style="font-size:13px;"></div>
+      <div id="settings-feedback" style="font-size:12.5px;"></div>
     </div>
   </div>
 
@@ -123,16 +147,16 @@
     <div class="modal-box" style="max-width:720px; text-align:center;">
       <div class="card-header">
         <h3>Garment / Fabric Reference Photo</h3>
-        <button class="btn btn-outline btn-sm" id="close-lightbox-btn">✕ Close</button>
+        <button class="btn btn-outline btn-xs" id="close-lightbox-btn">✕</button>
       </div>
-      <img id="lightbox-img" src="" alt="Garment Reference" style="max-width:100%; max-height:70vh; border-radius:10px;" />
+      <img id="lightbox-img" src="" alt="Garment Photo" style="max-width:100%; max-height:70vh; border-radius:8px;" />
     </div>
   </div>
 
-  <!-- Printable Tailor Job Slip -->
+  <!-- Printable Job Slip -->
   <div id="print-slip-area"></div>
 
-  <!-- Toast Notification -->
+  <!-- Toast -->
   <div id="toast" class="toast"></div>
 
   <script src="js/config.js"></script>
