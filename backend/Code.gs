@@ -1,14 +1,20 @@
 // =========================================================================
-// KALANJALI FASHION DESIGNER MANAGEMENT APP — GOOGLE APPS SCRIPT BACKEND v3
+// KALANJALI FASHION DESIGNER MANAGEMENT APP — GOOGLE APPS SCRIPT BACKEND v4
 // =========================================================================
-// Upgrade / Setup Steps:
+// NEW IN v4:
+//  - Unified action engine supporting BOTH Fetch POST and JSONP GET fallback
+//    (eliminates "Failed to fetch" CORS & Edge Tracking Prevention errors!)
+//  - Skips empty rows safely and handles any column order when upgrading sheets
+//
+// SETUP / UPGRADE STEPS:
 //  1. Open your "Kalanjali_DB" Google Sheet -> Extensions -> Apps Script
 //  2. Replace all code with this file and press Ctrl+S
-//  3. Select "setupDatabase" and click Run (safely adds any new tabs/columns)
-//  4. Deploy -> Manage deployments -> Pencil icon -> Version: New version -> Deploy
+//  3. Select "setupDatabase" in the toolbar and click Run (safe on existing data!)
+//  4. Click Deploy -> Manage deployments -> Pencil icon ->
+//       Version: New version | Execute as: Me | Who has access: Anyone -> Deploy!
 
 const PHOTO_FOLDER_NAME = "Kalanjali_Photos";
-const CACHE_KEY_ALL = "kalanjali_all_data_v3";
+const CACHE_KEY_ALL = "kalanjali_all_data_v4";
 
 const SHEET_SCHEMAS = {
   Staff: ["id", "name", "role", "access_level", "pin", "phone"],
@@ -56,15 +62,17 @@ function setupDatabase() {
     }
   });
 
+  // Keep existing Staff passwords untouched; only seed if Staff sheet is brand new
   const staffSheet = ss.getSheetByName("Staff");
   if (staffSheet.getLastRow() === 1) {
-    staffSheet.getRange(2, 1, 5, 6).setValues([
-      ["STF-1", "Admin / Owner", "Owner", "owner", "1234", ""],
-      ["STF-2", "Front Desk", "Front Desk", "front_desk", "2222", ""],
-      ["STF-3", "Master Asha", "Cutting Master", "employee", "3333", ""],
-      ["STF-4", "Master Ramesh", "Stitching Master", "employee", "4444", ""],
-      ["STF-5", "Lakshmi Tailor", "Stitching Master", "employee", "5555", ""]
-    ]);
+    const h = staffSheet.getRange(1, 1, 1, staffSheet.getLastColumn()).getValues()[0];
+    [
+      { id: "STF-1", name: "Admin / Owner", role: "Owner", access_level: "owner", pin: "1234", phone: "" },
+      { id: "STF-2", name: "Front Desk", role: "Front Desk", access_level: "front_desk", pin: "2222", phone: "" },
+      { id: "STF-3", name: "Master Asha", role: "Cutting Master", access_level: "employee", pin: "3333", phone: "" },
+      { id: "STF-4", name: "Master Ramesh", role: "Stitching Master", access_level: "employee", pin: "4444", phone: "" },
+      { id: "STF-5", name: "Lakshmi Tailor", role: "Stitching Master", access_level: "employee", pin: "5555", phone: "" }
+    ].forEach(function(emp) { appendByHeaders(staffSheet, h, emp); });
   }
 
   const catSheet = ss.getSheetByName("Categories");
@@ -74,36 +82,36 @@ function setupDatabase() {
 
   const prodSheet = ss.getSheetByName("Products");
   if (prodSheet.getLastRow() === 1) {
-    const defaults = [
-      ["PRD-1", "Blouse", "4 Dot Blouse", 600, 80, 180],
-      ["PRD-2", "Blouse", "Lining Blouse", 750, 100, 220],
-      ["PRD-3", "Blouse", "Princess Cut Blouse", 900, 120, 260],
-      ["PRD-4", "Blouse", "Boat Neck / Designer Blouse", 1100, 130, 320],
-      ["PRD-5", "Blouse", "Maggam / Bridal Blouse", 2500, 200, 600],
-      ["PRD-6", "Kurti", "Simple Kurti", 550, 80, 170],
-      ["PRD-7", "Kurti", "Anarkali Suit", 1600, 180, 450],
-      ["PRD-8", "Salwar", "Salwar Kameez (Normal)", 850, 110, 260],
-      ["PRD-9", "Lehenga", "Lehenga Choli (Standard)", 2500, 250, 650],
-      ["PRD-10", "Saree Services", "Saree Fall & Pico Only", 150, 0, 50]
-    ];
-    prodSheet.getRange(2, 1, defaults.length, 6).setValues(defaults);
+    const h = prodSheet.getRange(1, 1, 1, prodSheet.getLastColumn()).getValues()[0];
+    [
+      { id: "PRD-1", category: "Blouse", name: "4 Dot Blouse", rate: 600, cutting_wage: 80, stitching_wage: 180 },
+      { id: "PRD-2", category: "Blouse", name: "Lining Blouse", rate: 750, cutting_wage: 100, stitching_wage: 220 },
+      { id: "PRD-3", category: "Blouse", name: "Princess Cut Blouse", rate: 900, cutting_wage: 120, stitching_wage: 260 },
+      { id: "PRD-4", category: "Blouse", name: "Boat Neck / Designer Blouse", rate: 1100, cutting_wage: 130, stitching_wage: 320 },
+      { id: "PRD-5", category: "Blouse", name: "Maggam / Bridal Blouse", rate: 2500, cutting_wage: 200, stitching_wage: 600 },
+      { id: "PRD-6", category: "Kurti", name: "Simple Kurti", rate: 550, cutting_wage: 80, stitching_wage: 170 },
+      { id: "PRD-7", category: "Kurti", name: "Anarkali Suit", rate: 1600, cutting_wage: 180, stitching_wage: 450 },
+      { id: "PRD-8", category: "Salwar", name: "Salwar Kameez (Normal)", rate: 850, cutting_wage: 110, stitching_wage: 260 },
+      { id: "PRD-9", category: "Lehenga", name: "Lehenga Choli (Standard)", rate: 2500, cutting_wage: 250, stitching_wage: 650 },
+      { id: "PRD-10", category: "Saree Services", name: "Saree Fall & Pico Only", rate: 150, cutting_wage: 0, stitching_wage: 50 }
+    ].forEach(function(p) { appendByHeaders(prodSheet, h, p); });
   }
 
   const addonSheet = ss.getSheetByName("Addons");
   if (addonSheet.getLastRow() === 1) {
-    const defaultAddons = [
-      ["ADN-1", "Pico", 50],
-      ["ADN-2", "Fall", 100],
-      ["ADN-3", "Fall & Pico Combo", 140],
-      ["ADN-4", "Cotton Lining", 70],
-      ["ADN-5", "Crepe / Silk Lining", 120],
-      ["ADN-6", "Padded Cups", 150],
-      ["ADN-7", "Gold Piping", 80],
-      ["ADN-8", "Tassels / Latkans", 150],
-      ["ADN-9", "Dori Back", 50],
-      ["ADN-10", "Concealed Side Zip", 70]
-    ];
-    addonSheet.getRange(2, 1, defaultAddons.length, 3).setValues(defaultAddons);
+    const h = addonSheet.getRange(1, 1, 1, addonSheet.getLastColumn()).getValues()[0];
+    [
+      { id: "ADN-1", name: "Pico", rate: 50 },
+      { id: "ADN-2", name: "Fall", rate: 100 },
+      { id: "ADN-3", name: "Fall & Pico Combo", rate: 140 },
+      { id: "ADN-4", name: "Cotton Lining", rate: 70 },
+      { id: "ADN-5", name: "Crepe / Silk Lining", rate: 120 },
+      { id: "ADN-6", name: "Padded Cups", rate: 150 },
+      { id: "ADN-7", name: "Gold Piping", rate: 80 },
+      { id: "ADN-8", name: "Tassels / Latkans", rate: 150 },
+      { id: "ADN-9", name: "Dori Back", rate: 50 },
+      { id: "ADN-10", name: "Concealed Side Zip", rate: 70 }
+    ].forEach(function(a) { appendByHeaders(addonSheet, h, a); });
   }
 
   let folderId = getSetting(ss, "PHOTO_FOLDER_ID");
@@ -115,7 +123,7 @@ function setupDatabase() {
   }
 
   invalidateCache();
-  Logger.log("Kalanjali v3 Database & Drive ready! Folder ID: " + folderId);
+  Logger.log("Kalanjali v4 Database & Drive ready! Folder ID: " + folderId);
 }
 
 function invalidateCache() {
@@ -139,8 +147,17 @@ function setSetting(ss, key, value) {
   sh.appendRow([key, value]);
 }
 
-function jsonResponse(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+// Supports both standard JSON and JSONP (callback=...) to bypass browser CORS/Edge tracking blocks
+function buildResponse(obj, callbackName) {
+  const json = JSON.stringify(obj);
+  if (callbackName && /^[a-zA-Z0-9_$.]+$/.test(String(callbackName))) {
+    return ContentService
+      .createTextOutput(String(callbackName) + "(" + json + ");")
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+  return ContentService
+    .createTextOutput(json)
+    .setMimeType(ContentService.MimeType.JSON);
 }
 
 function computePayStatus(total, paid) {
@@ -158,19 +175,27 @@ function normAccess(roleStr, accessStr) {
   return "employee";
 }
 
+// GET Handler: Connection Ping + Public Tracking + JSONP Fallback for ALL actions!
 function doGet(e) {
   const params = (e && e.parameter) || {};
-  if (params.action === "track" && params.order) {
+  const cb = params.callback || "";
+  const action = params.action || "";
+
+  if (!action || action === "ping") {
+    return buildResponse({ ok: true, app: "Kalanjali Fashion Designer Management API v4", status: "Online" }, cb);
+  }
+
+  if (action === "track" && params.order) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const code = String(params.order).trim().toUpperCase();
     const orders = readTable(ss, "Orders");
     const found = orders.find(function(o) { return String(o.id).toUpperCase() === code; });
-    if (!found) return jsonResponse({ ok: false, error: "Order not found" });
+    if (!found) return buildResponse({ ok: false, error: "Order not found" }, cb);
 
     const total = Number(found.total_amount || 0);
     const paid = Number(found.advance_paid || 0);
     const bal = Math.max(0, total - paid);
-    return jsonResponse({
+    return buildResponse({
       ok: true,
       order: {
         id: found.id,
@@ -186,9 +211,28 @@ function doGet(e) {
         balance_due: bal,
         payment_status: computePayStatus(total, paid)
       }
-    });
+    }, cb);
   }
-  return jsonResponse({ ok: true, app: "Kalanjali Fashion Designer Management API v3", status: "Online" });
+
+  // Execute API action via JSONP/GET fallback
+  const reqObj = {
+    action: action,
+    pin: params.pin || "",
+    role: params.role || "",
+    payload: safeParse(params.payload, {})
+  };
+  return buildResponse(processRequest(reqObj), cb);
+}
+
+// POST Handler: Primary Transport
+function doPost(e) {
+  let reqObj = {};
+  try {
+    reqObj = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+  } catch (err) {
+    return buildResponse({ ok: false, error: "Invalid JSON request" }, "");
+  }
+  return buildResponse(processRequest(reqObj), "");
 }
 
 function buildAllPayload(ss) {
@@ -248,11 +292,10 @@ function buildAllPayload(ss) {
   return payload;
 }
 
-function doPost(e) {
+function processRequest(req) {
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(12000);
-    const req = JSON.parse(e.postData.contents);
     const action = req.action;
     const payload = req.payload || {};
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -264,12 +307,12 @@ function doPost(e) {
 
     if (action === "login") {
       const found = staffList.find(function(s) { return String(s.pin).trim() === String(payload.pin).trim(); });
-      if (!found) return jsonResponse({ ok: false, error: "Invalid Staff PIN" });
-      return jsonResponse({ ok: true, user: found });
+      if (!found) return { ok: false, error: "Invalid Staff PIN" };
+      return { ok: true, user: found };
     }
 
     const caller = staffList.find(function(s) { return String(s.pin).trim() === String(req.pin).trim(); });
-    if (!caller) return jsonResponse({ ok: false, error: "Unauthorized PIN" });
+    if (!caller) return { ok: false, error: "Unauthorized PIN" };
 
     if (action === "getAllData") {
       const all = buildAllPayload(ss);
@@ -277,7 +320,7 @@ function doPost(e) {
       const safeStaff = staffList.map(function(s) {
         return caller.access_level === "owner" ? s : { id: s.id, name: s.name, role: s.role, access_level: s.access_level, phone: s.phone };
       });
-      return jsonResponse({
+      return {
         ok: true,
         data: {
           customers: all.customers,
@@ -293,7 +336,7 @@ function doPost(e) {
           addons: all.addons,
           staff: safeStaff
         }
-      });
+      };
     }
 
     if (action === "uploadPhoto") {
@@ -302,7 +345,7 @@ function doPost(e) {
       const blob = Utilities.newBlob(Utilities.base64Decode(payload.base64), payload.mimeType || "image/jpeg", payload.fileName || ("photo_" + Date.now() + ".jpg"));
       const file = folder.createFile(blob);
       file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-      return jsonResponse({ ok: true, url: "https://drive.google.com/thumbnail?id=" + file.getId() + "&sz=w1000" });
+      return { ok: true, url: "https://drive.google.com/thumbnail?id=" + file.getId() + "&sz=w1000" };
     }
 
     if (action === "createOrder") {
@@ -343,15 +386,20 @@ function doPost(e) {
       appendByHeaders(ordSheet, oHeaders, orderRowObj);
 
       if (payload.measurements && Object.keys(payload.measurements).length) {
-        ss.getSheetByName("Measurements").appendRow(["M-" + Date.now(), cust.id, orderRowObj.garment_type, JSON.stringify(payload.measurements), payload.fitting_notes || "", today]);
+        const mSh = ss.getSheetByName("Measurements");
+        appendByHeaders(mSh, mSh.getRange(1, 1, 1, mSh.getLastColumn()).getValues()[0], {
+          id: "M-" + Date.now(), customer_id: cust.id, garment_type: orderRowObj.garment_type,
+          specs_json: JSON.stringify(payload.measurements), fit_notes: payload.fitting_notes || "", recorded_at: today
+        });
       }
       if (advance > 0) {
         const paySheet = ss.getSheetByName("Payments");
-        const pHeaders = paySheet.getRange(1, 1, 1, paySheet.getLastColumn()).getValues()[0];
-        appendByHeaders(paySheet, pHeaders, { id: "PAY-" + Date.now(), order_id: orderRowObj.id, amount: advance, method: payload.payment_method || "UPI", note: "Advance", paid_at: today });
+        appendByHeaders(paySheet, paySheet.getRange(1, 1, 1, paySheet.getLastColumn()).getValues()[0], {
+          id: "PAY-" + Date.now(), order_id: orderRowObj.id, amount: advance, method: payload.payment_method || "UPI", note: "Advance", paid_at: today
+        });
       }
       invalidateCache();
-      return jsonResponse({ ok: true, order: orderRowObj });
+      return { ok: true, order: orderRowObj };
     }
 
     if (action === "updateOrder") {
@@ -399,13 +447,17 @@ function doPost(e) {
           }
 
           if (oldMeas !== newMeas) {
-            ss.getSheetByName("Measurements").appendRow(["M-" + Date.now(), customerId, rows[i][headers.indexOf("garment_type")], newMeas, payload.fitting_notes || "Edited", today]);
+            const mSh = ss.getSheetByName("Measurements");
+            appendByHeaders(mSh, mSh.getRange(1, 1, 1, mSh.getLastColumn()).getValues()[0], {
+              id: "M-" + Date.now(), customer_id: customerId, garment_type: rows[i][headers.indexOf("garment_type")],
+              specs_json: newMeas, fit_notes: payload.fitting_notes || "Edited", recorded_at: today
+            });
           }
           invalidateCache();
-          return jsonResponse({ ok: true });
+          return { ok: true };
         }
       }
-      return jsonResponse({ ok: false, error: "Order not found" });
+      return { ok: false, error: "Order not found" };
     }
 
     if (action === "updateStage") {
@@ -420,20 +472,21 @@ function doPost(e) {
           if (payload.stitching_master !== undefined && h.indexOf("stitching_master") > -1) r[h.indexOf("stitching_master")] = payload.stitching_master;
           ordSheet.getRange(i + 1, 1, 1, h.length).setValues([r]);
           invalidateCache();
-          return jsonResponse({ ok: true });
+          return { ok: true };
         }
       }
-      return jsonResponse({ ok: false, error: "Order not found" });
+      return { ok: false, error: "Order not found" };
     }
 
     if (action === "deliverAndPay") {
-      if (caller.access_level === "employee") return jsonResponse({ ok: false, error: "Not permitted" });
+      if (caller.access_level === "employee") return { ok: false, error: "Not permitted" };
       const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
       const amt = Number(payload.amount || 0);
       if (amt > 0) {
         const paySheet = ss.getSheetByName("Payments");
-        const pHeaders = paySheet.getRange(1, 1, 1, paySheet.getLastColumn()).getValues()[0];
-        appendByHeaders(paySheet, pHeaders, { id: "PAY-" + Date.now(), order_id: payload.order_id, amount: amt, method: payload.method || "UPI", note: payload.note || "Settlement", paid_at: today });
+        appendByHeaders(paySheet, paySheet.getRange(1, 1, 1, paySheet.getLastColumn()).getValues()[0], {
+          id: "PAY-" + Date.now(), order_id: payload.order_id, amount: amt, method: payload.method || "UPI", note: payload.note || "Settlement", paid_at: today
+        });
       }
       const ordSheet = ss.getSheetByName("Orders");
       const rows = ordSheet.getDataRange().getValues();
@@ -450,26 +503,30 @@ function doPost(e) {
           if (h.indexOf("payment_status") > -1) r[h.indexOf("payment_status")] = computePayStatus(total, newPaid);
           ordSheet.getRange(i + 1, 1, 1, h.length).setValues([r]);
           invalidateCache();
-          return jsonResponse({ ok: true });
+          return { ok: true };
         }
       }
-      return jsonResponse({ ok: false, error: "Order not found" });
+      return { ok: false, error: "Order not found" };
     }
 
     if (action === "addAlteration") {
       const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
-      ss.getSheetByName("Alterations").appendRow([payload.id || ("ALT-" + Date.now()), payload.order_id, today, payload.notes, false]);
+      const sh = ss.getSheetByName("Alterations");
+      appendByHeaders(sh, sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0], {
+        id: payload.id || ("ALT-" + Date.now()), order_id: payload.order_id, trial_date: today, notes: payload.notes, resolved: false
+      });
       invalidateCache();
-      return jsonResponse({ ok: true });
+      return { ok: true };
     }
 
     if (action === "toggleAlteration") {
       const sh = ss.getSheetByName("Alterations");
       const rows = sh.getDataRange().getValues();
+      const resCol = rows[0].indexOf("resolved") + 1;
       for (let i = 1; i < rows.length; i++) {
-        if (String(rows[i][0]) === String(payload.id)) { sh.getRange(i + 1, 5).setValue(Boolean(payload.resolved)); invalidateCache(); return jsonResponse({ ok: true }); }
+        if (String(rows[i][0]) === String(payload.id)) { sh.getRange(i + 1, resCol > 0 ? resCol : 5).setValue(Boolean(payload.resolved)); invalidateCache(); return { ok: true }; }
       }
-      return jsonResponse({ ok: false, error: "Not found" });
+      return { ok: false, error: "Not found" };
     }
 
     if (action === "saveCategory") {
@@ -477,83 +534,76 @@ function doPost(e) {
       const existing = readTable(ss, "Categories").map(function(c) { return String(c.name); });
       if (payload.name && existing.indexOf(payload.name) === -1) sh.appendRow([payload.name]);
       invalidateCache();
-      return jsonResponse({ ok: true });
+      return { ok: true };
     }
 
-    // Upsert Product (Edit existing row OR add new row!)
     if (action === "saveProduct") {
       const catSh = ss.getSheetByName("Categories");
       const existingCats = readTable(ss, "Categories").map(function(c) { return String(c.name); });
       if (payload.category && existingCats.indexOf(payload.category) === -1) catSh.appendRow([payload.category]);
       upsertRowById(ss.getSheetByName("Products"), {
-        id: payload.id || ("PRD-" + Date.now()),
-        category: payload.category, name: payload.name,
-        rate: Number(payload.rate || 0),
-        cutting_wage: Number(payload.cutting_wage || 0),
-        stitching_wage: Number(payload.stitching_wage || 0)
+        id: payload.id || ("PRD-" + Date.now()), category: payload.category, name: payload.name,
+        rate: Number(payload.rate || 0), cutting_wage: Number(payload.cutting_wage || 0), stitching_wage: Number(payload.stitching_wage || 0)
       });
       invalidateCache();
-      return jsonResponse({ ok: true });
+      return { ok: true };
     }
 
     if (action === "deleteProduct") {
       deleteRowById(ss.getSheetByName("Products"), payload.id);
       invalidateCache();
-      return jsonResponse({ ok: true });
+      return { ok: true };
     }
 
-    // Upsert Add-on (Edit existing row OR add new row!)
     if (action === "saveAddon") {
-      upsertRowById(ss.getSheetByName("Addons"), {
-        id: payload.id || ("ADN-" + Date.now()),
-        name: payload.name, rate: Number(payload.rate || 0)
-      });
+      upsertRowById(ss.getSheetByName("Addons"), { id: payload.id || ("ADN-" + Date.now()), name: payload.name, rate: Number(payload.rate || 0) });
       invalidateCache();
-      return jsonResponse({ ok: true });
+      return { ok: true };
     }
 
     if (action === "deleteAddon") {
       deleteRowById(ss.getSheetByName("Addons"), payload.id);
       invalidateCache();
-      return jsonResponse({ ok: true });
+      return { ok: true };
     }
 
     if (action === "saveStaff") {
-      if (caller.access_level !== "owner") return jsonResponse({ ok: false, error: "Owner access required" });
+      if (caller.access_level !== "owner") return { ok: false, error: "Owner access required" };
       upsertRowById(ss.getSheetByName("Staff"), {
-        id: payload.id || ("STF-" + Date.now()),
-        name: payload.name, role: payload.role,
-        access_level: normAccess(payload.role, payload.access_level),
-        pin: String(payload.pin), phone: payload.phone || ""
+        id: payload.id || ("STF-" + Date.now()), name: payload.name, role: payload.role,
+        access_level: normAccess(payload.role, payload.access_level), pin: String(payload.pin), phone: payload.phone || ""
       });
       invalidateCache();
-      return jsonResponse({ ok: true });
+      return { ok: true };
     }
 
     if (action === "deleteStaff") {
-      if (caller.access_level !== "owner") return jsonResponse({ ok: false, error: "Owner access required" });
+      if (caller.access_level !== "owner") return { ok: false, error: "Owner access required" };
       deleteRowById(ss.getSheetByName("Staff"), payload.id);
       invalidateCache();
-      return jsonResponse({ ok: true });
+      return { ok: true };
     }
 
     if (action === "addExpense") {
-      if (caller.access_level !== "owner") return jsonResponse({ ok: false, error: "Owner access required" });
-      ss.getSheetByName("Expenses").appendRow([payload.id || ("EXP-" + Date.now()), payload.date, payload.category, payload.description, Number(payload.amount || 0)]);
+      if (caller.access_level !== "owner") return { ok: false, error: "Owner access required" };
+      const sh = ss.getSheetByName("Expenses");
+      appendByHeaders(sh, sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0], {
+        id: payload.id || ("EXP-" + Date.now()), date: payload.date, category: payload.category, description: payload.description, amount: Number(payload.amount || 0)
+      });
       invalidateCache();
-      return jsonResponse({ ok: true });
+      return { ok: true };
     }
 
     if (action === "deleteExpense") {
-      if (caller.access_level !== "owner") return jsonResponse({ ok: false, error: "Owner access required" });
+      if (caller.access_level !== "owner") return { ok: false, error: "Owner access required" };
       deleteRowById(ss.getSheetByName("Expenses"), payload.id);
       invalidateCache();
-      return jsonResponse({ ok: true });
+      return { ok: true };
     }
 
-    return jsonResponse({ ok: false, error: "Unknown action: " + action });
+    return { ok: false, error: "Unknown action: " + action };
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message });
+    return { ok: false, error: err.message };
   } finally {
     lock.releaseLock();
   }
@@ -592,6 +642,7 @@ function readTable(ss, name) {
   const headers = data[0];
   const out = [];
   for (let i = 1; i < data.length; i++) {
+    if (data[i].every(function(cell) { return cell === "" || cell === null; })) continue;
     const obj = {};
     for (let j = 0; j < headers.length; j++) obj[headers[j]] = data[i][j];
     out.push(obj);

@@ -38,7 +38,7 @@ body {
   line-height: 1.45;
 }
 
-/* Fun Royal Golden Tailor Scissor Mouse Cursor (toggleable in topbar!) */
+/* Fun Royal Golden Tailor Scissor Mouse Cursor (toggleable in topbar) */
 body.scissor-cursor {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cg transform='rotate(-35 14 14)'%3E%3Cpath d='M13 3 L16 14 L12 14 Z' fill='%238B1E24' stroke='%23C89D28' stroke-width='1.1'/%3E%3Cpath d='M17 3 L14 14 L18 14 Z' fill='%23B91C1C' stroke='%23C89D28' stroke-width='1.1'/%3E%3Ccircle cx='15' cy='13.5' r='1.4' fill='%23FDE68A'/%3E%3Ccircle cx='11' cy='21' r='4.2' fill='none' stroke='%23C89D28' stroke-width='2.3'/%3E%3Ccircle cx='19' cy='21' r='4.2' fill='none' stroke='%23C89D28' stroke-width='2.3'/%3E%3C/g%3E%3C/svg%3E") 4 4, auto;
 }
@@ -49,7 +49,6 @@ body.scissor-cursor label,
 body.scissor-cursor .pill-btn {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cg transform='rotate(-20 14 14)'%3E%3Cpath d='M11 2 L15 14 L12 14 Z' fill='%23C89D28' stroke='%238B1E24' stroke-width='1.2'/%3E%3Cpath d='M19 2 L15 14 L18 14 Z' fill='%23EAB308' stroke='%238B1E24' stroke-width='1.2'/%3E%3Ccircle cx='15' cy='13.5' r='1.5' fill='%238B1E24'/%3E%3Ccircle cx='11' cy='21' r='4.2' fill='none' stroke='%238B1E24' stroke-width='2.3'/%3E%3Ccircle cx='19' cy='21' r='4.2' fill='none' stroke='%238B1E24' stroke-width='2.3'/%3E%3C/g%3E%3C/svg%3E") 4 4, pointer;
 }
-/* Cute Golden Snip Sparkle on click when scissor cursor is enabled */
 .snip-spark {
   position: fixed;
   pointer-events: none;
@@ -64,7 +63,7 @@ body.scissor-cursor .pill-btn {
 
 .serif { font-family: 'Playfair Display', Georgia, serif; }
 
-/* Login Overlay */
+/* Login Overlay (Clean — No Passwords Displayed!) */
 .login-screen {
   position: fixed;
   inset: 0;
@@ -78,54 +77,54 @@ body.scissor-cursor .pill-btn {
 .login-card {
   background: var(--bg);
   width: 100%;
-  max-width: 410px;
+  max-width: 400px;
   border-radius: 18px;
   border: 2px solid var(--gold);
-  padding: 32px 26px;
+  padding: 34px 28px 26px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.38);
   text-align: center;
 }
 .login-logo {
-  width: 64px;
-  height: 64px;
-  margin: 0 auto 12px;
+  width: 66px;
+  height: 66px;
+  margin: 0 auto 14px;
   border-radius: 50%;
   background: var(--red);
   border: 2px solid var(--gold);
-  color: var(--gold);
+  color: #F7D87C;
   font-family: 'Playfair Display', Georgia, serif;
-  font-size: 30px;
+  font-size: 31px;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow: 0 8px 20px rgba(139, 30, 36, 0.35);
 }
-.login-card h1 { font-size: 23px; color: var(--red-dark); font-weight: 700; margin-bottom: 4px; }
-.login-card p.sub { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+.login-card h1 { font-size: 24px; color: var(--red-dark); font-weight: 700; margin-bottom: 5px; }
+.login-card p.sub { font-size: 13px; color: var(--muted); margin-bottom: 22px; }
 .pin-input {
   width: 100%;
   text-align: center;
   font-size: 24px;
   letter-spacing: 10px;
-  padding: 11px;
+  padding: 12px;
   border: 1.5px solid var(--gold-border);
   border-radius: 10px;
   background: var(--white);
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   outline: none;
 }
 .pin-input:focus { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
-.demo-pins {
-  margin-top: 14px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--gold-soft);
-  border: 1px solid var(--gold-border);
+.login-footer-link {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 12px;
-  color: var(--red-dark);
-  text-align: left;
-  line-height: 1.6;
+  color: var(--muted);
 }
 
 /* App Shell */
@@ -360,7 +359,7 @@ body.scissor-cursor .pill-btn {
 }
 .card-header h3 { font-size: 15.5px; font-weight: 800; color: var(--red-dark); }
 
-/* Order Intake 2-Column Workspace with Sticky Combined Bill */
+/* Order Intake 2-Column Workspace */
 .order-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
@@ -409,7 +408,7 @@ body.scissor-cursor .pill-btn {
 .bar-track { background: var(--gold-soft); border-radius: 999px; height: 14px; overflow: hidden; border: 1px solid var(--gold-border); }
 .bar-fill { height: 100%; background: linear-gradient(90deg, var(--red), var(--gold)); border-radius: 999px; transition: width 0.3s ease; }
 
-/* Capacity & Delay Banners */
+/* Banners */
 .warn-banner {
   background: var(--gold-soft);
   border: 1px solid var(--gold-border);
@@ -536,7 +535,7 @@ th {
 td { padding: 10px; border-bottom: 1px solid #F2EAE0; vertical-align: middle; }
 tr:hover td { background: #FFFDF8; }
 
-/* Multi-Product Cart Strip */
+/* Cart Strip */
 .cart-item-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 9px 12px; border: 1px solid var(--gold-border); border-radius: 9px;
@@ -579,7 +578,7 @@ tr:hover td { background: #FFFDF8; }
 .step-pill.done { background: var(--gold-soft); border-color: var(--gold-border); color: var(--gold-dark); }
 .step-pill.current { background: var(--red); border-color: var(--red); color: #FFF; }
 
-/* Kanban Production Board */
+/* Kanban Board */
 .kanban-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(228px, 1fr)); gap: 12px; }
 .kanban-col { background: #F5EFE6; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; min-height: 360px; }
 .kanban-col-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 700; font-size: 13px; color: var(--red-dark); }
@@ -598,7 +597,7 @@ tr:hover td { background: #FFFDF8; }
 /* Modals & Toast */
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(58, 10, 14, 0.56);
-  display: none; align-items: center; justify-content: center; z-index: 500; padding: 16px;
+  display: none; align-items: center; justify-content: center; z-index: 1200; padding: 16px;
 }
 .modal-backdrop.open { display: flex; }
 .modal-box {
@@ -612,7 +611,7 @@ tr:hover td { background: #FFFDF8; }
   padding: 11px 16px; border-radius: 10px;
   font-size: 13px; font-weight: 600;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
-  z-index: 800; display: none;
+  z-index: 1500; display: none;
 }
 .toast.show { display: block; }
 

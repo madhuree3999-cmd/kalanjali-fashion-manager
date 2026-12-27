@@ -1,11 +1,11 @@
 // ============================================================
-// KALANJALI FASHION DESIGNER MANAGEMENT APP — CONFIGURATION v3
+// KALANJALI FASHION DESIGNER MANAGEMENT APP — CONFIGURATION v4
 // ============================================================
-// Paste your deployed Google Apps Script Web App URL below,
-// OR configure it inside the app by clicking the top-right Sync pill.
+// Paste your deployed Google Apps Script Web App URL below (must end in /exec),
+// OR configure it inside the app via "Connection Setup" on the login screen.
 
 window.KALANJALI_CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/library/d/1HSbEKP4dJ87mK086kvhC-UdIhkbJLVN3L5Gxu8psETmEtPDOUN8Pcd8r/3", // Example: "https://script.google.com/macros/s/AKfycb.../exec"
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwU8OQTRFENMoaa8Ma_WcOv1JE_ccEZZQKLGt6h4I_xOiz5XL99YW1RsNkT-oyO_bLnBA/exec", // Example: "https://script.google.com/macros/s/AKfycb.../exec"
   BOUTIQUE_NAME: "Kalanjali Fashion Designer",
   BOUTIQUE_SUBTITLE: "Bespoke Boutique & Tailoring Studio",
   BOUTIQUE_PHONE: "", // Optional: 10-digit shop WhatsApp number shown on customer tracker & invoices
@@ -43,8 +43,6 @@ window.KALANJALI_CONFIG = {
     "Dress"
   ],
 
-  // Each preset product has a customer Fixed Rate AND preset Cutting/Stitching employee wages
-  // (Wages are used automatically in Employees & Wages / Finances — never shown on customer order forms!)
   DEFAULT_PRODUCTS: [
     { id: "PRD-1", category: "Blouse", name: "4 Dot Blouse", rate: 600, cutting_wage: 80, stitching_wage: 180 },
     { id: "PRD-2", category: "Blouse", name: "Lining Blouse", rate: 750, cutting_wage: 100, stitching_wage: 220 },
@@ -77,7 +75,6 @@ window.KALANJALI_CONFIG = {
     { id: "ADN-12", name: "Maggam Border / Finishing", rate: 250 }
   ],
 
-  // Exact Juvee-style measurement templates
   MEASUREMENT_TEMPLATES: {
     "Blouse": [
       { key: "height", label: "Height" },

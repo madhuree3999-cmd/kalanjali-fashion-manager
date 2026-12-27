@@ -13,21 +13,20 @@
 </head>
 <body class="scissor-cursor">
 
-  <!-- PIN Login Screen -->
+  <!-- Clean PIN Login Screen (No Passwords Displayed) -->
   <div id="login-screen" class="login-screen">
     <div class="login-card">
       <div class="login-logo">K</div>
       <h1 class="serif">Kalanjali Fashion Designer</h1>
-      <p class="sub">Enter your Staff PIN to open the Royal Boutique Studio</p>
+      <p class="sub">Enter your Staff PIN to open the Boutique Studio</p>
       <form id="login-form">
-        <input id="pin-input" class="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••" required autofocus />
-        <button type="submit" class="btn btn-primary btn-full" style="padding:11px;">Unlock Studio</button>
+        <input id="pin-input" class="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••" autocomplete="off" required autofocus />
+        <button type="submit" id="login-submit-btn" class="btn btn-primary btn-full" style="padding:11px;">Unlock Studio</button>
       </form>
-      <div id="login-error" style="color:var(--danger); font-size:12.5px; margin-top:8px;"></div>
-      <div class="demo-pins">
-        <strong>Default Staff PINs (editable in Employees & Wages):</strong><br />
-        Owner: <code>1234</code> • Front Desk: <code>2222</code><br />
-        Cutting Master (Asha): <code>3333</code> • Stitching (Ramesh): <code>4444</code>
+      <div id="login-error" style="color:var(--danger); font-size:12.5px; margin-top:10px; line-height:1.5;"></div>
+      <div class="login-footer-link">
+        <span id="login-mode-badge">Mode: Checking...</span>
+        <button type="button" id="login-settings-btn" class="btn btn-outline btn-xs">⚙️ Connection Setup</button>
       </div>
     </div>
   </div>
@@ -99,7 +98,7 @@
     </div>
   </div>
 
-  <!-- Master Assignment Modal (Triggered in Production Board on Cutting & Stitching!) -->
+  <!-- Master Assignment Modal -->
   <div id="assign-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
@@ -121,7 +120,7 @@
     </div>
   </div>
 
-  <!-- Add / Edit Category, Product, Add-on, Employee Modal -->
+  <!-- Add / Edit Modal -->
   <div id="quick-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
@@ -132,26 +131,27 @@
     </div>
   </div>
 
-  <!-- Settings Modal -->
+  <!-- Connection Setup / Settings Modal (Accessible even from Login Screen!) -->
   <div id="settings-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
-        <h3>Google Sheets & Drive Sync</h3>
+        <h3>Google Sheets & Drive Connection Setup</h3>
         <button class="btn btn-outline btn-xs" id="close-settings-btn">✕</button>
       </div>
       <p style="font-size:12.5px; color:var(--muted); margin-bottom:12px;">
-        Paste your deployed <strong>Google Apps Script Web App URL</strong> (ends in <code>/exec</code>) to sync orders, employees, monthly finances, tracking links, and Google Drive photos across all devices.
+        Paste your deployed <strong>Google Apps Script Web App URL</strong> (must end in <code>/exec</code>, with <strong>Who has access: Anyone</strong>). Leave blank to use instant Local Mode on this device.
       </p>
       <div class="field">
         <label>Google Apps Script Web App URL</label>
         <input id="settings-api-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; margin-bottom:10px;">
-        <button id="test-connect-btn" class="btn btn-outline">Test Connection</button>
-        <button id="save-settings-btn" class="btn btn-primary">Save & Sync</button>
-        <button id="reset-demo-btn" class="btn btn-danger">Reset Demo Data</button>
+        <button type="button" id="test-connect-btn" class="btn btn-outline">Test Connection</button>
+        <button type="button" id="save-settings-btn" class="btn btn-primary">Save URL</button>
+        <button type="button" id="use-local-btn" class="btn btn-gold">Switch to Local Mode</button>
+        <button type="button" id="reset-demo-btn" class="btn btn-danger">Reset Demo Data</button>
       </div>
-      <div id="settings-feedback" style="font-size:12.5px;"></div>
+      <div id="settings-feedback" style="font-size:12.5px; line-height:1.5;"></div>
     </div>
   </div>
 

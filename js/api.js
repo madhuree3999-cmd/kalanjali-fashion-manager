@@ -1,13 +1,15 @@
 // ============================================================
-// KALANJALI ZERO-LATENCY API LAYER v3
-// Optimistic UI + Stale-While-Revalidate Cache + Preset Wages + Finances
+// KALANJALI BULLETPROOF ZERO-LATENCY API LAYER v4
+// - Auto-sanitizes /u/1/ multi-account Google URLs
+// - Dual Transport: Fetch POST + Automatic JSONP Fallback (defeats Edge CORS/Tracking blocks!)
+// - Optimistic UI + Stale-While-Revalidate Cache + Safe Offline Fallback
 // ============================================================
 
 (function() {
   const CFG = window.KALANJALI_CONFIG;
-  const LOCAL_KEY = "kalanjali_db_v3";
-  const CACHE_KEY = "kalanjali_cloud_cache_v3";
-  const URL_KEY = "kalanjali_api_url";
+  const LOCAL_KEY = "kalanjali_db_v4";
+  const CACHE_KEY = "kalanjali_cloud_cache_v4";
+  const URL_KEY = "kalanjali_api_url_v4";
 
   let activeSyncCount = 0;
   let syncListener = null;
@@ -34,6 +36,167 @@
     if (r === "owner" || r.includes("admin") || r.includes("owner")) return "owner";
     if (r === "front_desk" || r.includes("front") || r.includes("desk") || r.includes("manager") || r.includes("reception")) return "front_desk";
     return "employee";
+  }
+
+  // Automatically repairs common Apps Script URL mistakes (like /macros/u/1/s/ from multi-login Chrome/Edge)
+  function sanitizeApiUrl(raw) {
+    let url = String(raw || "").trim().replace(/^["']|["']$/g, "");
+    if (!url) return "";
+    url = url.replace(/\/macros\/u\/\d+\/s\//i, "/macros/s/");
+    return url;
+  }
+
+  function getApiUrl() {
+    // Saved v4 override takes precedence if explicitly set; otherwise use config.js (ignores stale v1/v2/v3 keys!)
+    const override = sanitizeApiUrl(localStorage.getItem(URL_KEY));
+    if (override) return override;
+    return sanitizeApiUrl(CFG.APPS_SCRIPT_URL);
+  }
+
+  function setApiUrl(url) {
+    const clean = sanitizeApiUrl(url);
+    if (!clean) {
+      localStorage.removeItem(URL_KEY);
+      localStorage.removeItem("kalanjali_api_url");
+    } else {
+      localStorage.setItem(URL_KEY, clean);
+    }
+    return clean;
+  }
+
+  function isCloudMode() {
+    return getApiUrl().startsWith("https://script.google.com/");
+  }
+
+  function validateUrlFormat(url) {
+    if (!url) return "No Google Apps Script URL configured.";
+    if (!url.startsWith("https://script.google.com/")) {
+      return "URL must start with https://script.google.com/macros/s/";
+    }
+    if (url.endsWith("/dev")) {
+      return "You pasted a /dev test URL. Please deploy as a Web App and paste the /exec URL.";
+    }
+    if (!url.includes("/exec")) {
+      return "URL must end with /exec (copy the Web App URL from Deploy -> Manage deployments).";
+    }
+    return "";
+  }
+
+  // JSONP Transport (bypasses browser CORS & Edge Tracking Prevention blocks completely!)
+  function callJsonp(baseUrl, paramsObj, timeoutMs = 15000) {
+    return new Promise((resolve, reject) => {
+      const cbName = "__kal_cb_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+      const script = document.createElement("script");
+      let finished = false;
+
+      const cleanup = () => {
+        finished = true;
+        clearTimeout(timer);
+        try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+        if (script.parentNode) script.parentNode.removeChild(script);
+      };
+
+      const timer = setTimeout(() => {
+        if (finished) return;
+        cleanup();
+        reject(new Error("Connection timed out. Ensure Apps Script deployment 'Who has access' is set to 'Anyone'."));
+      }, timeoutMs);
+
+      window[cbName] = (data) => {
+        if (finished) return;
+        cleanup();
+        resolve(data);
+      };
+
+      const qp = new URLSearchParams();
+      qp.set("callback", cbName);
+      Object.keys(paramsObj || {}).forEach((k) => {
+        if (paramsObj[k] !== undefined && paramsObj[k] !== null) {
+          qp.set(k, String(paramsObj[k]));
+        }
+      });
+
+      const sep = baseUrl.includes("?") ? "&" : "?";
+      script.src = baseUrl + sep + qp.toString();
+      script.async = true;
+      script.onerror = () => {
+        if (finished) return;
+        cleanup();
+        reject(new Error("Could not reach Google Apps Script. Verify 'Who has access' is set to 'Anyone' and URL ends in /exec."));
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  // Primary Cloud Caller: Fetch POST -> Automatic JSONP Fallback if browser blocks POST/CORS
+  async function callCloud(action, payload, session, customUrl = null) {
+    const url = sanitizeApiUrl(customUrl || getApiUrl());
+    const formatErr = validateUrlFormat(url);
+    if (formatErr) throw new Error(formatErr);
+
+    activeSyncCount++;
+    notifySync("Syncing...", true);
+
+    const reqBody = {
+      action,
+      pin: session ? String(session.pin || "") : "",
+      role: session ? String(session.access_level || "") : "",
+      payload: payload || {}
+    };
+
+    try {
+      // Attempt 1: Fast Fetch POST (handles any payload size including photos)
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          mode: "cors",
+          credentials: "omit",
+          redirect: "follow",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(reqBody)
+        });
+        const text = await res.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch (parseErr) {
+          throw new Error("NON_JSON_RESPONSE");
+        }
+        if (!data.ok) throw new Error("APP_ERR:" + (data.error || "Request failed"));
+        return data;
+      } catch (postErr) {
+        // Re-throw genuine application errors immediately (like Invalid PIN or Not permitted)
+        if (postErr && String(postErr.message || "").startsWith("APP_ERR:")) {
+          throw new Error(postErr.message.replace("APP_ERR:", ""));
+        }
+
+        // Attempt 2: Automatic JSONP Fallback (defeats Edge Tracking Prevention / CORS redirect blocks!)
+        const serializedPayload = JSON.stringify(payload || {});
+        if (action !== "uploadPhoto" && serializedPayload.length < 5200) {
+          const jsonpRes = await callJsonp(url, {
+            action,
+            pin: reqBody.pin,
+            role: reqBody.role,
+            payload: serializedPayload
+          });
+          if (!jsonpRes || typeof jsonpRes !== "object") {
+            throw new Error("Apps Script returned an invalid response. Please re-deploy Code.gs v4 as a New Version.");
+          }
+          if (!jsonpRes.ok) {
+            throw new Error(jsonpRes.error || "Request rejected by backend");
+          }
+          return jsonpRes;
+        }
+
+        if (postErr && postErr.message === "NON_JSON_RESPONSE") {
+          throw new Error("Google returned a login/HTML page instead of JSON. Set Apps Script 'Who has access' to 'Anyone' and re-deploy.");
+        }
+        throw new Error("Network blocked. Open Connection Setup to verify your /exec URL and ensure Apps Script access is 'Anyone'.");
+      }
+    } finally {
+      activeSyncCount = Math.max(0, activeSyncCount - 1);
+      notifySync(activeSyncCount > 0 ? "Syncing..." : "Synced", activeSyncCount > 0);
+    }
   }
 
   function createSeedData() {
@@ -81,32 +244,16 @@
           garment_title: "4 Dot Blouse + Lining Blouse",
           items: [
             {
-              item_no: "KAL-1001-1",
-              category: "Blouse",
-              product_name: "4 Dot Blouse",
-              qty: 1,
-              rate: 600,
-              cutting_wage: 80,
-              stitching_wage: 180,
-              fabric_color: "#8B1E24",
+              item_no: "KAL-1001-1", category: "Blouse", product_name: "4 Dot Blouse", qty: 1, rate: 600,
+              cutting_wage: 80, stitching_wage: 180, fabric_color: "#8B1E24",
               addons: [{ name: "Cotton Lining", rate: 70 }, { name: "Fall & Pico Combo", rate: 140 }],
-              addons_total: 210,
-              item_total: 810,
-              notes: "Back hook, gold piping"
+              addons_total: 210, item_total: 810, notes: "Back hook, gold piping"
             },
             {
-              item_no: "KAL-1001-2",
-              category: "Blouse",
-              product_name: "Lining Blouse",
-              qty: 1,
-              rate: 750,
-              cutting_wage: 100,
-              stitching_wage: 220,
-              fabric_color: "#C9A227",
+              item_no: "KAL-1001-2", category: "Blouse", product_name: "Lining Blouse", qty: 1, rate: 750,
+              cutting_wage: 100, stitching_wage: 220, fabric_color: "#C9A227",
               addons: [{ name: "Tassels / Latkans", rate: 150 }],
-              addons_total: 150,
-              item_total: 900,
-              notes: "Boat neck with gold tassels"
+              addons_total: 150, item_total: 900, notes: "Boat neck with gold tassels"
             }
           ],
           measurements: {
@@ -148,18 +295,10 @@
           garment_title: "Anarkali Suit",
           items: [
             {
-              item_no: "KAL-1002-1",
-              category: "Kurti",
-              product_name: "Anarkali Suit",
-              qty: 1,
-              rate: 1600,
-              cutting_wage: 180,
-              stitching_wage: 450,
-              fabric_color: "#7F1D1D",
+              item_no: "KAL-1002-1", category: "Kurti", product_name: "Anarkali Suit", qty: 1, rate: 1600,
+              cutting_wage: 180, stitching_wage: 450, fabric_color: "#7F1D1D",
               addons: [{ name: "Concealed Side Zip", rate: 70 }],
-              addons_total: 70,
-              item_total: 1670,
-              notes: "Full flare with silk lining"
+              addons_total: 70, item_total: 1670, notes: "Full flare with silk lining"
             }
           ],
           measurements: {
@@ -199,18 +338,10 @@
           garment_title: "Bridal Lehenga Set",
           items: [
             {
-              item_no: "KAL-1003-1",
-              category: "Lehenga",
-              product_name: "Bridal Lehenga Set",
-              qty: 1,
-              rate: 4500,
-              cutting_wage: 400,
-              stitching_wage: 1100,
-              fabric_color: "#991B1B",
+              item_no: "KAL-1003-1", category: "Lehenga", product_name: "Bridal Lehenga Set", qty: 1, rate: 4500,
+              cutting_wage: 400, stitching_wage: 1100, fabric_color: "#991B1B",
               addons: [{ name: "Padded Cups", rate: 150 }, { name: "Tassels / Latkans", rate: 150 }],
-              addons_total: 300,
-              item_total: 4800,
-              notes: "Heavy bridal latkans"
+              addons_total: 300, item_total: 4800, notes: "Heavy bridal latkans"
             }
           ],
           measurements: {
@@ -251,18 +382,10 @@
           garment_title: "Maggam / Bridal Blouse",
           items: [
             {
-              item_no: "KAL-1000-1",
-              category: "Blouse",
-              product_name: "Maggam / Bridal Blouse",
-              qty: 1,
-              rate: 2500,
-              cutting_wage: 200,
-              stitching_wage: 600,
-              fabric_color: "#B45309",
+              item_no: "KAL-1000-1", category: "Blouse", product_name: "Maggam / Bridal Blouse", qty: 1, rate: 2500,
+              cutting_wage: 200, stitching_wage: 600, fabric_color: "#B45309",
               addons: [{ name: "Crepe / Silk Lining", rate: 120 }],
-              addons_total: 120,
-              item_total: 2620,
-              notes: "Completed bridal piece"
+              addons_total: 120, item_total: 2620, notes: "Completed bridal piece"
             }
           ],
           measurements: {},
@@ -314,6 +437,7 @@
   }
 
   function ensureDefaults(db) {
+    if (!db || typeof db !== "object") return createSeedData();
     if (!db.categories || !db.categories.length) db.categories = [...CFG.DEFAULT_CATEGORIES];
     if (!db.products || !db.products.length) db.products = JSON.parse(JSON.stringify(CFG.DEFAULT_PRODUCTS));
     if (!db.addons || !db.addons.length) db.addons = JSON.parse(JSON.stringify(CFG.DEFAULT_ADDONS));
@@ -347,18 +471,6 @@
     return db;
   }
 
-  function getApiUrl() {
-    return (localStorage.getItem(URL_KEY) || CFG.APPS_SCRIPT_URL || "").trim();
-  }
-
-  function setApiUrl(url) {
-    localStorage.setItem(URL_KEY, (url || "").trim());
-  }
-
-  function isCloudMode() {
-    return getApiUrl().startsWith("https://script.google.com/");
-  }
-
   function getActiveStorageKey() {
     return isCloudMode() ? CACHE_KEY : LOCAL_KEY;
   }
@@ -378,31 +490,6 @@
 
   function saveCachedDB(db) {
     try { localStorage.setItem(getActiveStorageKey(), JSON.stringify(db)); } catch (e) {}
-  }
-
-  async function postCloud(action, payload, session) {
-    activeSyncCount++;
-    notifySync("Syncing...", true);
-    try {
-      const res = await fetch(getApiUrl(), {
-        method: "POST",
-        redirect: "follow",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          action,
-          pin: session ? session.pin : "",
-          role: session ? session.access_level : "",
-          payload: payload || {}
-        })
-      });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || "Apps Script error");
-      return data;
-    } finally {
-      activeSyncCount = Math.max(0, activeSyncCount - 1);
-      notifySync(activeSyncCount > 0 ? "Syncing..." : "Synced", activeSyncCount > 0);
-    }
   }
 
   function compressImage(file, maxDim = 1000, quality = 0.72) {
@@ -441,6 +528,8 @@
   window.KalanjaliAPI = {
     getApiUrl,
     setApiUrl,
+    sanitizeApiUrl,
+    validateUrlFormat,
     isCloudMode,
     compressImage,
     computePaymentStatus,
@@ -455,32 +544,63 @@
     },
 
     async testConnection(url) {
-      const target = (url || getApiUrl()).trim();
-      if (!target) throw new Error("Enter your Google Apps Script Web App URL.");
-      const res = await fetch(target, { method: "GET", redirect: "follow" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || "Invalid response");
-      return data;
+      const target = sanitizeApiUrl(url || getApiUrl());
+      const err = validateUrlFormat(target);
+      if (err) throw new Error(err);
+
+      // Try standard Fetch GET first, then automatic JSONP fallback
+      try {
+        const res = await fetch(target, { method: "GET", mode: "cors", credentials: "omit", redirect: "follow" });
+        const text = await res.text();
+        const data = JSON.parse(text);
+        if (!data.ok) throw new Error(data.error || "Invalid API response");
+        return data;
+      } catch (e) {
+        const jData = await callJsonp(target, { action: "ping" });
+        if (!jData || !jData.ok) throw new Error("Connected, but response was invalid. Re-deploy Code.gs v4 as a New Version.");
+        return jData;
+      }
     },
 
     async login(pin) {
+      const cleanPin = String(pin || "").trim();
+      if (!cleanPin) throw new Error("Please enter your Staff PIN.");
+
       if (isCloudMode()) {
-        const res = await postCloud("login", { pin: String(pin).trim() });
-        const u = res.user;
-        u.access_level = u.access_level || normalizeAccessLevel(u.role);
-        return u;
+        try {
+          const res = await callCloud("login", { pin: cleanPin });
+          const u = res.user;
+          u.pin = cleanPin;
+          u.access_level = u.access_level || normalizeAccessLevel(u.role);
+          return u;
+        } catch (err) {
+          // If it's a genuine wrong PIN from the sheet, never reveal PINs
+          if (String(err.message || "").toLowerCase().includes("invalid")) {
+            throw new Error("Invalid Staff PIN. Please try again.");
+          }
+          // If cloud is temporarily unreachable, allow offline login ONLY if cached cloud staff matches PIN
+          const cached = loadCachedDB();
+          if (cached && cached.staff && cached.staff.length) {
+            const cachedUser = cached.staff.find((s) => String(s.pin || "").trim() === cleanPin);
+            if (cachedUser) {
+              cachedUser.access_level = cachedUser.access_level || normalizeAccessLevel(cachedUser.role);
+              return cachedUser;
+            }
+          }
+          throw err;
+        }
       }
+
       const db = loadCachedDB();
-      const user = db.staff.find((s) => String(s.pin) === String(pin).trim());
-      if (!user) throw new Error("Invalid PIN. Default PINs: 1234 (Owner), 2222 (Front Desk), 3333 (Master Asha), 4444 (Master Ramesh)");
+      const user = db.staff.find((s) => String(s.pin).trim() === cleanPin);
+      if (!user) throw new Error("Invalid Staff PIN. Please try again.");
       user.access_level = user.access_level || normalizeAccessLevel(user.role);
       return user;
     },
 
     async fetchAllData(session) {
       if (isCloudMode()) {
-        const res = await postCloud("getAllData", {}, session);
+        const res = await callCloud("getAllData", {}, session);
         const normalized = ensureDefaults(res.data);
         saveCachedDB(normalized);
         return normalized;
@@ -502,7 +622,7 @@
       if (isCloudMode()) {
         const base64 = dataUrl.split(",")[1];
         const fileName = `${orderCode || "KAL"}_${Date.now()}.jpg`;
-        const res = await postCloud("uploadPhoto", { fileName, mimeType: "image/jpeg", base64 }, session);
+        const res = await callCloud("uploadPhoto", { fileName, mimeType: "image/jpeg", base64 }, session);
         return res.url;
       }
       return dataUrl;
@@ -528,7 +648,6 @@
         if (payload.customer_style_notes !== undefined) customer.style_notes = payload.customer_style_notes;
       }
 
-      // Compute preset cutting & stitching wages silently from the preset product catalog!
       const items = (payload.items || []).map((it) => {
         const prodMatch = (db.products || []).find((p) => p.name === it.product_name && p.category === it.category)
           || (db.products || []).find((p) => p.name === it.product_name);
@@ -590,7 +709,7 @@
 
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("createOrder", order, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("createOrder", order, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
       return order;
     },
@@ -632,7 +751,7 @@
       saveCachedDB(db);
 
       if (isCloudMode()) {
-        postCloud("updateOrder", { ...updated, customer_style_notes: payload.customer_style_notes }, session).catch((err) => {
+        callCloud("updateOrder", { ...updated, customer_style_notes: payload.customer_style_notes }, session).catch((err) => {
           if (onCloudError) onCloudError(err);
         });
       }
@@ -647,7 +766,7 @@
       if (stitching_master !== undefined) o.stitching_master = stitching_master;
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("updateStage", { order_id, stage: o.stage, cutting_master: o.cutting_master, stitching_master: o.stitching_master }, session)
+        callCloud("updateStage", { order_id, stage: o.stage, cutting_master: o.cutting_master, stitching_master: o.stitching_master }, session)
           .catch((err) => { if (onCloudError) onCloudError(err); });
       }
     },
@@ -673,7 +792,7 @@
       }
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("deliverAndPay", {
+        callCloud("deliverAndPay", {
           order_id,
           stage: stage || o.stage,
           amount: amt,
@@ -689,7 +808,7 @@
       db.alterations.unshift(alt);
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("addAlteration", alt, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("addAlteration", alt, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
       return alt;
     },
@@ -699,7 +818,7 @@
       if (alt) alt.resolved = resolved;
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("toggleAlteration", { id: altId, resolved }, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("toggleAlteration", { id: altId, resolved }, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
     },
 
@@ -709,7 +828,7 @@
       if (!db.categories.includes(clean)) db.categories.push(clean);
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("saveCategory", { name: clean }, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("saveCategory", { name: clean }, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
     },
 
@@ -728,7 +847,7 @@
       else db.products.push(prod);
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("saveProduct", prod, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("saveProduct", prod, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
       return prod;
     },
@@ -737,7 +856,7 @@
       db.products = db.products.filter((p) => p.id !== id);
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("deleteProduct", { id }, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("deleteProduct", { id }, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
     },
 
@@ -752,7 +871,7 @@
       else db.addons.push(item);
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("saveAddon", item, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("saveAddon", item, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
       return item;
     },
@@ -761,7 +880,7 @@
       db.addons = db.addons.filter((a) => a.id !== id);
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("deleteAddon", { id }, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("deleteAddon", { id }, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
     },
 
@@ -780,7 +899,7 @@
       else db.staff.push(s);
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("saveStaff", s, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("saveStaff", s, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
       return s;
     },
@@ -789,7 +908,7 @@
       db.staff = db.staff.filter((s) => s.id !== id);
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("deleteStaff", { id }, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("deleteStaff", { id }, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
     },
 
@@ -804,7 +923,7 @@
       db.expenses.unshift(exp);
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("addExpense", exp, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("addExpense", exp, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
       return exp;
     },
@@ -813,7 +932,7 @@
       db.expenses = db.expenses.filter((x) => x.id !== id);
       saveCachedDB(db);
       if (isCloudMode()) {
-        postCloud("deleteExpense", { id }, session).catch((err) => { if (onCloudError) onCloudError(err); });
+        callCloud("deleteExpense", { id }, session).catch((err) => { if (onCloudError) onCloudError(err); });
       }
     }
   };

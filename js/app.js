@@ -1,7 +1,6 @@
 // ============================================================
-// KALANJALI FASHION DESIGNER — MAIN APPLICATION CONTROLLER v3
-// Royal Red & Gold • Multi-Product Combined Billing • Production Board Master Assignment
-// Preset Editable Catalog & Wages • Employees & Custom Roles • Monthly Finances
+// KALANJALI FASHION DESIGNER — MAIN APPLICATION CONTROLLER v4
+// Royal Red & Gold • Bulletproof Dual-Transport Sync • Clean Private Login
 // ============================================================
 
 (function() {
@@ -167,9 +166,19 @@
     }
   }
 
+  function updateLoginModeBadge() {
+    const badge = $("login-mode-badge");
+    if (!badge) return;
+    badge.textContent = API.isCloudMode()
+      ? "🟢 Cloud Mode (Google Sheets)"
+      : "🟡 Local Mode (Device Storage)";
+  }
+
   function updateSyncPill(busy = false) {
+    updateLoginModeBadge();
     const btn = $("sync-status-btn");
     const txt = $("sync-status-text");
+    if (!btn || !txt) return;
     btn.classList.remove("local", "busy");
     if (busy) {
       btn.classList.add("busy");
@@ -178,7 +187,7 @@
       txt.textContent = "Google Sheets & Drive Synced";
     } else {
       btn.classList.add("local");
-      txt.textContent = "Local Preview • Connect Drive";
+      txt.textContent = "Local Mode • Connect Drive";
     }
   }
 
@@ -220,22 +229,13 @@
 
   // ============================================================
   // SMART STAGE TRANSITION HANDLER
-  // -> Cutting asks for Cutting Master!
-  // -> Stitching asks for Stitching Master!
-  // -> Delivered opens Payment Settlement Modal if balance > 0!
   // ============================================================
   function handleStageChangeRequest(orderId, targetStage) {
     const order = (state.data.orders || []).find((o) => o.id === orderId);
     if (!order) return;
 
-    if (targetStage === "Cutting") {
-      openAssignMasterModal(orderId, "Cutting");
-      return;
-    }
-    if (targetStage === "Stitching") {
-      openAssignMasterModal(orderId, "Stitching");
-      return;
-    }
+    if (targetStage === "Cutting") { openAssignMasterModal(orderId, "Cutting"); return; }
+    if (targetStage === "Stitching") { openAssignMasterModal(orderId, "Stitching"); return; }
     if (targetStage === "Delivered" && Number(order.balance_due) > 0 && isStaffDesk()) {
       openSettleModal(orderId, "Delivered");
       return;
@@ -252,7 +252,6 @@
     const isCutting = targetStage === "Cutting";
     const allStaff = state.data.staff || [];
 
-    // Sort matching role employees to the top (e.g., Cutting Master first for Cutting, Stitching Master first for Stitching)
     const sortedStaff = [...allStaff].sort((a, b) => {
       const key = isCutting ? "cut" : "stitch";
       const aMatch = String(a.role || "").toLowerCase().includes(key) ? 0 : (a.access_level === "employee" ? 1 : 2);
@@ -516,7 +515,7 @@
             <input id="qm-emp-custom-role" value="${!isPresetRole ? esc(existingRole) : ""}" placeholder="e.g. Embroidery Designer, Boutique Helper" />
           </div>
           <div class="grid-2">
-            <div class="field"><label>Login PIN (4-6 digits) *</label><input id="qm-emp-pin" required maxlength="6" value="${esc(existing ? existing.pin : "")}" placeholder="e.g. 5555" /></div>
+            <div class="field"><label>Login PIN (4-6 digits) *</label><input id="qm-emp-pin" required maxlength="6" value="${esc(existing ? existing.pin : "")}" placeholder="Enter PIN" /></div>
             <div class="field"><label>Phone (Optional)</label><input id="qm-emp-phone" value="${esc(existing ? existing.phone : "")}" placeholder="10-digit mobile" /></div>
           </div>
           <button type="submit" class="btn btn-primary btn-full" style="margin-top:8px;">${isEdit ? "Update Employee" : "Save Employee"}</button>
@@ -551,7 +550,7 @@
   }
 
   // ============================================================
-  // FINANCIAL CALCULATOR (MONTHLY REPORT ENGINE)
+  // FINANCIAL CALCULATOR
   // ============================================================
   function computeMonthlyFinances() {
     const orders = state.data.orders || [];
@@ -568,7 +567,6 @@
       return map[key];
     };
 
-    // Always include current month
     touch(currentMonthKey());
 
     orders.forEach((o) => {
@@ -593,9 +591,7 @@
     });
 
     const list = Object.values(map).sort((a, b) => b.month.localeCompare(a.month));
-    list.forEach((m) => {
-      m.netProfit = m.collected - m.wages - m.expenses;
-    });
+    list.forEach((m) => { m.netProfit = m.collected - m.wages - m.expenses; });
     return list;
   }
 
@@ -614,9 +610,7 @@
     if (state.view === "finances") return renderFinances(container);
   }
 
-  // ============================================================
   // 1. DASHBOARD
-  // ============================================================
   function renderDashboard(el) {
     const orders = state.data.orders || [];
     const level = state.session.access_level;
@@ -804,9 +798,7 @@
     el.querySelectorAll("[data-print-inv]").forEach((b) => b.addEventListener("click", () => printCustomerInvoice(b.getAttribute("data-print-inv"))));
   }
 
-  // ============================================================
-  // 2. NEW ORDER WORKSPACE (MULTI-PRODUCT COMBINED BILL + NO MASTER/WAGES + ADD-ON MINIMIZE)
-  // ============================================================
+  // 2. NEW ORDER WORKSPACE
   function calcDraftBilling() {
     const d = state.draft;
     const activeAddonsSum = (d.selected_addons || []).reduce((s, a) => s + (Number(a.rate) || 0), 0);
@@ -847,9 +839,7 @@
 
     el.innerHTML = `
       <div class="order-workspace">
-        <!-- LEFT MAIN WORKSPACE -->
         <div>
-          <!-- 1. Customer Search & Profile -->
           <div class="card">
             <div class="section-head crimson">
               <span>👤 Customer Lookup & Combined Order</span>
@@ -877,7 +867,6 @@
             ` : ""}
           </div>
 
-          <!-- 2. Order Schedule & Custom Delivery Date (NO Master / NO Wages here!) -->
           <div class="card">
             <div class="section-head">
               <span>📅 Order Schedule & Custom Delivery Date</span>
@@ -916,7 +905,6 @@
             ` : ""}
           </div>
 
-          <!-- 3. Multi-Product Builder (Preset Categories & Fixed-Rate Products) -->
           <div class="card">
             <div class="section-head">
               <span>👗 Add Products to Combined Order (Preset Fixed Rates)</span>
@@ -959,7 +947,7 @@
               </div>
             </div>
 
-            <!-- Collapsible / Minimizable Add-ons, Color & Photos Section -->
+            <!-- Minimizable Add-ons, Color & Photos Section -->
             <div style="border:1px solid var(--gold-border); border-radius:10px; padding:10px 12px; margin-top:8px; background:#FFFDF8;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
                 <div style="font-size:13px; font-weight:700; color:var(--red-dark);">
@@ -1034,9 +1022,8 @@
               ` : ""}
             </div>
 
-            <!-- Add Product to Multi-Product Order CTA -->
             <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:10px; flex-wrap:wrap;">
-              <span style="font-size:12px; color:var(--muted);">Ordering 2+ blouses or another outfit? Click to add this product and keep adding more into one combined bill.</span>
+              <span style="font-size:12px; color:var(--muted);">Ordering 2+ blouses or another outfit? Add this product and stack more into one combined bill.</span>
               <button type="button" id="btn-push-cart" class="btn btn-gold">➕ Add Product to This Order</button>
             </div>
 
@@ -1063,7 +1050,6 @@
             ` : ""}
           </div>
 
-          <!-- 4. Juvee Body Measurements -->
           <div class="card">
             <div class="section-head">
               <span>📏 Body Measurements — ${esc(d.category)} Measurement (Juvee Standard)</span>
@@ -1123,7 +1109,6 @@
           </div>
         </div>
 
-        <!-- RIGHT STICKY COMBINED BILLING SUMMARY -->
         <aside class="sticky-billing">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
             <strong style="font-size:15.5px; color:var(--red-dark);">🧾 Combined Bill</strong>
@@ -1211,17 +1196,13 @@
       box.firstElementChild.textContent = b.balance <= 0 ? "Fully Paid ✓" : "Balance Due";
     }
 
-    // Customer Lookup
     $("q-phone").addEventListener("input", (e) => {
       d.phone = e.target.value;
       const digits = d.phone.replace(/\D/g, "").slice(-10);
       if (digits.length === 10) {
         const found = (state.data.customers || []).find((c) => String(c.phone).replace(/\D/g, "").slice(-10) === digits);
         if (found && (!d.customer || d.customer.id !== found.id)) {
-          d.customer = found;
-          d.name = found.name;
-          d.address = found.address || "";
-          d.style_notes = found.style_notes || "";
+          d.customer = found; d.name = found.name; d.address = found.address || ""; d.style_notes = found.style_notes || "";
           const prev = (state.data.measurements || []).find((m) => m.customer_id === found.id && m.garment_type === d.category)
             || (state.data.measurements || []).find((m) => m.customer_id === found.id);
           if (prev && prev.specs) d.measurements = { ...prev.specs };
@@ -1233,20 +1214,13 @@
     $("q-name").addEventListener("input", (e) => { d.name = e.target.value; });
     $("q-address").addEventListener("input", (e) => { d.address = e.target.value; });
     if ($("q-clear-cust")) {
-      $("q-clear-cust").addEventListener("click", () => {
-        d.customer = null; d.phone = ""; d.name = ""; d.address = ""; d.style_notes = ""; d.measurements = {};
-        render();
-      });
+      $("q-clear-cust").addEventListener("click", () => { d.customer = null; d.phone = ""; d.name = ""; d.address = ""; d.style_notes = ""; d.measurements = {}; render(); });
     }
 
-    // Schedule & Custom Date
     $("q-schedule").addEventListener("change", (e) => {
       d.schedule = e.target.value;
       const sch = CFG.DELIVERY_SCHEDULES.find((s) => s.id === d.schedule);
-      if (sch) {
-        d.delivery_charge = sch.charge;
-        if (sch.days !== null) d.delivery_date = todayStr(sch.days);
-      }
+      if (sch) { d.delivery_charge = sch.charge; if (sch.days !== null) d.delivery_date = todayStr(sch.days); }
       render();
     });
     $("q-order-date").addEventListener("change", (e) => { d.order_date = e.target.value; });
@@ -1254,7 +1228,6 @@
     $("q-due-time").addEventListener("change", (e) => { d.due_time = e.target.value; });
     $("q-deliv-charge").addEventListener("input", (e) => { d.delivery_charge = Number(e.target.value) || 0; refreshBillingUI(); });
 
-    // Category & Preset Fixed-Rate Products
     $("q-category").addEventListener("change", (e) => {
       d.category = e.target.value;
       const firstProd = (state.data.products || []).find((p) => p.category === d.category);
@@ -1272,15 +1245,9 @@
     $("q-rate").addEventListener("input", (e) => { d.rate = Number(e.target.value) || 0; refreshBillingUI(); });
 
     $("btn-add-cat").addEventListener("click", () => openQuickModal("category", null, (name) => { d.category = name; }));
-    $("btn-add-prod").addEventListener("click", () => openQuickModal("product", null, (prod) => {
-      d.category = prod.category; d.product_name = prod.name; d.rate = prod.rate;
-    }));
+    $("btn-add-prod").addEventListener("click", () => openQuickModal("product", null, (prod) => { d.category = prod.category; d.product_name = prod.name; d.rate = prod.rate; }));
 
-    // Minimize / Expand Add-ons Toggle
-    $("btn-toggle-addons").addEventListener("click", () => {
-      d.addons_minimized = !d.addons_minimized;
-      render();
-    });
+    $("btn-toggle-addons").addEventListener("click", () => { d.addons_minimized = !d.addons_minimized; render(); });
 
     if (!d.addons_minimized) {
       $("q-color").addEventListener("input", (e) => { d.fabric_color = e.target.value; });
@@ -1288,18 +1255,12 @@
         const addon = (state.data.addons || []).find((a) => a.id === e.target.value);
         if (addon) { d.selected_addons.push({ name: addon.name, rate: addon.rate }); render(); }
       });
-      el.querySelectorAll("[data-quick-addon]").forEach((b) => {
-        b.addEventListener("click", () => {
-          const addon = (state.data.addons || []).find((a) => a.id === b.getAttribute("data-quick-addon"));
-          if (addon) { d.selected_addons.push({ name: addon.name, rate: addon.rate }); render(); }
-        });
-      });
-      el.querySelectorAll("[data-rm-addon]").forEach((b) => {
-        b.addEventListener("click", () => { d.selected_addons.splice(Number(b.getAttribute("data-rm-addon")), 1); render(); });
-      });
-      $("btn-add-addon-preset").addEventListener("click", () => openQuickModal("addon", null, (addon) => {
-        d.selected_addons.push({ name: addon.name, rate: addon.rate });
+      el.querySelectorAll("[data-quick-addon]").forEach((b) => b.addEventListener("click", () => {
+        const addon = (state.data.addons || []).find((a) => a.id === b.getAttribute("data-quick-addon"));
+        if (addon) { d.selected_addons.push({ name: addon.name, rate: addon.rate }); render(); }
       }));
+      el.querySelectorAll("[data-rm-addon]").forEach((b) => b.addEventListener("click", () => { d.selected_addons.splice(Number(b.getAttribute("data-rm-addon")), 1); render(); }));
+      $("btn-add-addon-preset").addEventListener("click", () => openQuickModal("addon", null, (addon) => { d.selected_addons.push({ name: addon.name, rate: addon.rate }); }));
       $("q-item-notes").addEventListener("input", (e) => { d.item_notes = e.target.value; });
 
       $("q-photo-input").addEventListener("change", async (e) => {
@@ -1307,49 +1268,32 @@
         if (!files.length) return;
         showToast("Compressing & uploading photo(s)...");
         for (const file of files) {
-          try {
-            const url = await API.uploadPhoto(file, previewOrderCode, state.session);
-            d.photos.push(url);
-          } catch (err) { showToast("Upload error: " + err.message); }
+          try { const url = await API.uploadPhoto(file, previewOrderCode, state.session); d.photos.push(url); }
+          catch (err) { showToast("Upload error: " + err.message); }
         }
         render();
       });
-      el.querySelectorAll("[data-del-qphoto]").forEach((b) => {
-        b.addEventListener("click", () => { d.photos.splice(Number(b.getAttribute("data-del-qphoto")), 1); render(); });
-      });
+      el.querySelectorAll("[data-del-qphoto]").forEach((b) => b.addEventListener("click", () => { d.photos.splice(Number(b.getAttribute("data-del-qphoto")), 1); render(); }));
       bindLightbox(el);
     }
 
-    // Add Product to Multi-Product Cart
     $("btn-push-cart").addEventListener("click", () => {
       const addonsTotal = d.selected_addons.reduce((s, a) => s + (Number(a.rate) || 0), 0);
       const lineProd = (Number(d.qty) || 1) * (Number(d.rate) || 0);
       d.cart_items.push({
         item_no: `${previewOrderCode}-${d.cart_items.length + 1}`,
-        category: d.category,
-        product_name: d.product_name,
-        qty: Number(d.qty) || 1,
-        rate: Number(d.rate) || 0,
-        fabric_color: d.fabric_color,
-        addons: [...d.selected_addons],
-        addons_total: addonsTotal,
-        item_total: lineProd + addonsTotal,
-        notes: d.item_notes
+        category: d.category, product_name: d.product_name, qty: Number(d.qty) || 1,
+        rate: Number(d.rate) || 0, fabric_color: d.fabric_color,
+        addons: [...d.selected_addons], addons_total: addonsTotal,
+        item_total: lineProd + addonsTotal, notes: d.item_notes
       });
-      d.selected_addons = [];
-      d.item_notes = "";
-      d.qty = 1;
+      d.selected_addons = []; d.item_notes = ""; d.qty = 1;
       render();
       showToast("Product added to combined order! Add another or Save.");
     });
-    el.querySelectorAll("[data-rm-cart]").forEach((b) => {
-      b.addEventListener("click", () => { d.cart_items.splice(Number(b.getAttribute("data-rm-cart")), 1); render(); });
-    });
+    el.querySelectorAll("[data-rm-cart]").forEach((b) => b.addEventListener("click", () => { d.cart_items.splice(Number(b.getAttribute("data-rm-cart")), 1); render(); }));
 
-    // Measurements
-    el.querySelectorAll("[data-q-meas]").forEach((inp) => {
-      inp.addEventListener("input", () => { d.measurements[inp.getAttribute("data-q-meas")] = inp.value; });
-    });
+    el.querySelectorAll("[data-q-meas]").forEach((inp) => inp.addEventListener("input", () => { d.measurements[inp.getAttribute("data-q-meas")] = inp.value; }));
     $("q-fit-notes").addEventListener("input", (e) => { d.fitting_notes = e.target.value; });
     $("q-style-notes").addEventListener("input", (e) => { d.style_notes = e.target.value; });
     setupVoiceButton($("q-voice-btn"), $("q-fit-notes"), (val) => { d.fitting_notes = val; });
@@ -1362,23 +1306,15 @@
         let est = 0;
         if (armhole > 0) est = +(armhole * 2 + 1).toFixed(1);
         else if (chest > 0) est = +(chest * 0.44).toFixed(1);
-        if (est > 0) {
-          d.measurements.arm_round = String(est);
-          render();
-          showToast(`Calculated Arm Round: ${est} in`);
-        } else {
-          showToast("Enter Upper/Center Chest or Armhole first.");
-        }
+        if (est > 0) { d.measurements.arm_round = String(est); render(); showToast(`Calculated Arm Round: ${est} in`); }
+        else showToast("Enter Upper/Center Chest or Armhole first.");
       });
     }
-    el.querySelectorAll("[data-load-past]").forEach((b) => {
-      b.addEventListener("click", () => {
-        const m = pastMeas[Number(b.getAttribute("data-load-past"))];
-        if (m && m.specs) { d.measurements = { ...m.specs }; render(); showToast("Past measurements loaded!"); }
-      });
-    });
+    el.querySelectorAll("[data-load-past]").forEach((b) => b.addEventListener("click", () => {
+      const m = pastMeas[Number(b.getAttribute("data-load-past"))];
+      if (m && m.specs) { d.measurements = { ...m.specs }; render(); showToast("Past measurements loaded!"); }
+    }));
 
-    // Billing Inputs
     $("q-disc-type").addEventListener("change", (e) => { d.discount_type = e.target.value; refreshBillingUI(); });
     $("q-disc-val").addEventListener("input", (e) => { d.discount_value = Number(e.target.value) || 0; refreshBillingUI(); });
     $("q-advance").addEventListener("input", (e) => { d.advance_paid = Number(e.target.value) || 0; refreshBillingUI(); });
@@ -1392,12 +1328,8 @@
       }
 
       const items = d.cart_items.length ? [...d.cart_items] : [{
-        item_no: `${previewOrderCode}-1`,
-        category: d.category,
-        product_name: d.product_name,
-        qty: Number(d.qty) || 1,
-        rate: Number(d.rate) || 0,
-        fabric_color: d.fabric_color,
+        item_no: `${previewOrderCode}-1`, category: d.category, product_name: d.product_name,
+        qty: Number(d.qty) || 1, rate: Number(d.rate) || 0, fabric_color: d.fabric_color,
         addons: [...d.selected_addons],
         addons_total: d.selected_addons.reduce((s, a) => s + (Number(a.rate) || 0), 0),
         item_total: (Number(d.qty) || 1) * (Number(d.rate) || 0) + d.selected_addons.reduce((s, a) => s + (Number(a.rate) || 0), 0),
@@ -1410,28 +1342,15 @@
         : `${items[0].product_name} + ${items.length - 1} more`;
 
       const saved = API.createOrderOptimistic(state.data, {
-        customer_phone: cleanPhone,
-        customer_name: d.name.trim(),
-        customer_address: d.address.trim(),
-        customer_style_notes: d.style_notes.trim(),
-        garment_type: items[0].category || d.category,
-        garment_title: garmentSummary,
-        items,
-        measurements: { ...d.measurements },
-        fitting_notes: d.fitting_notes.trim(),
-        photos: [...d.photos],
-        order_date: d.order_date,
+        customer_phone: cleanPhone, customer_name: d.name.trim(), customer_address: d.address.trim(),
+        customer_style_notes: d.style_notes.trim(), garment_type: items[0].category || d.category,
+        garment_title: garmentSummary, items, measurements: { ...d.measurements },
+        fitting_notes: d.fitting_notes.trim(), photos: [...d.photos], order_date: d.order_date,
         delivery_schedule: (CFG.DELIVERY_SCHEDULES.find((s) => s.id === d.schedule) || {}).label || "Custom Date",
-        delivery_date: d.delivery_date,
-        due_time: d.due_time,
-        delivery_charge: b.delivery,
-        discount_type: d.discount_type,
-        discount_value: Number(d.discount_value) || 0,
-        subtotal_products: b.prodTotal,
-        subtotal_addons: b.addonsTotal,
-        total_amount: b.netTotal,
-        advance_paid: b.advance,
-        payment_method: d.payment_method
+        delivery_date: d.delivery_date, due_time: d.due_time, delivery_charge: b.delivery,
+        discount_type: d.discount_type, discount_value: Number(d.discount_value) || 0,
+        subtotal_products: b.prodTotal, subtotal_addons: b.addonsTotal,
+        total_amount: b.netTotal, advance_paid: b.advance, payment_method: d.payment_method
       }, state.session, (err) => showToast("Cloud sync warning: " + err.message));
 
       state.draft = makeFreshDraft();
@@ -1440,11 +1359,8 @@
       if (mode === "wa") {
         window.open(buildWhatsAppLink(saved.customer_phone, orderBillMessage(saved)), "_blank");
         setView("dashboard");
-      } else if (mode === "new") {
-        render();
-      } else {
-        setView("dashboard");
-      }
+      } else if (mode === "new") render();
+      else setView("dashboard");
     }
 
     $("btn-save-wa").addEventListener("click", () => submitDraft("wa"));
@@ -1453,9 +1369,7 @@
     $("btn-reset-form").addEventListener("click", () => { state.draft = makeFreshDraft(); render(); });
   }
 
-  // ============================================================
-  // 3. EDIT CUSTOMER ENTRY & ORDER DETAILS
-  // ============================================================
+  // 3. EDIT ORDER
   function openOrderEditor(orderId) {
     const order = (state.data.orders || []).find((o) => o.id === orderId);
     if (!order) return;
@@ -1499,7 +1413,6 @@
         </div>
       </div>
 
-      <!-- Stage Stepper + Assigned Masters Display -->
       <div class="stage-stepper">
         <div class="step-list">
           ${CFG.STAGES.map((st, idx) => `
@@ -1686,13 +1599,8 @@
         const key = inp.getAttribute("data-edit-meas");
         const orig = inp.getAttribute("data-orig");
         const diff = $("diff-" + key);
-        if (inp.value.trim() !== orig) {
-          inp.classList.add("edited");
-          if (diff) diff.textContent = orig ? `(was ${orig})` : "(new)";
-        } else {
-          inp.classList.remove("edited");
-          if (diff) diff.textContent = "";
-        }
+        if (inp.value.trim() !== orig) { inp.classList.add("edited"); if (diff) diff.textContent = orig ? `(was ${orig})` : "(new)"; }
+        else { inp.classList.remove("edited"); if (diff) diff.textContent = ""; }
       });
     });
 
@@ -1747,9 +1655,7 @@
     if ($("edit-collect-btn")) $("edit-collect-btn").addEventListener("click", () => openSettleModal(o.id, null));
   }
 
-  // ============================================================
-  // 4. PRODUCTION BOARD (MASTER ASSIGNMENT ON CUTTING & STITCHING!)
-  // ============================================================
+  // 4. PRODUCTION BOARD
   function renderProductionBoard(el) {
     const stages = ["Placed", "Cutting", "Stitching", "Trial", "Ready"];
     const employees = (state.data.staff || []).filter((s) => s.access_level === "employee" || String(s.role).toLowerCase().includes("master"));
@@ -1765,7 +1671,7 @@
       <div class="card-header">
         <div>
           <h2 style="font-size:19px; font-weight:800; color:var(--red-dark);">Workshop Production Board</h2>
-          <p style="font-size:12.5px; color:var(--muted);">Transferring to <strong>Cutting</strong> prompts for Cutting Master; transferring to <strong>Stitching</strong> prompts for Stitching Master; transferring to <strong>Delivered</strong> settles the bill.</p>
+          <p style="font-size:12.5px; color:var(--muted);">Transferring to <strong>Cutting</strong> asks for Cutting Master; transferring to <strong>Stitching</strong> asks for Stitching Master; transferring to <strong>Delivered</strong> settles the bill.</p>
         </div>
         ${isStaffDesk() ? `
           <select id="board-emp-filter" class="btn btn-outline btn-sm">
@@ -1815,16 +1721,13 @@
     el.querySelectorAll("[data-advance]").forEach((b) => b.addEventListener("click", () => handleStageChangeRequest(b.getAttribute("data-advance"), b.getAttribute("data-next"))));
   }
 
-  // ============================================================
-  // 5. PRESET PRODUCTS & ADD-ONS (FULLY EDITABLE!)
-  // ============================================================
+  // 5. PRESET PRODUCTS & ADD-ONS (EDITABLE)
   function renderCatalog(el) {
     const products = state.data.products || [];
     const addons = state.data.addons || [];
 
     el.innerHTML = `
       <div class="grid-2" style="align-items:start;">
-        <!-- Preset Products -->
         <div class="card">
           <div class="card-header">
             <h3>🏷️ Preset Products & Fixed Rates (${products.length})</h3>
@@ -1853,7 +1756,7 @@
                     ${isOwner() ? `<td style="font-size:12px; color:var(--muted);">${fmtMoney(p.cutting_wage)} / ${fmtMoney(p.stitching_wage)}</td>` : ""}
                     <td>
                       <div style="display:flex; gap:5px;">
-                        <button class="btn btn-outline btn-xs" data-edit-prod="${esc(p.id)}" title="Edit Product & Rate">✏️ Edit</button>
+                        <button class="btn btn-outline btn-xs" data-edit-prod="${esc(p.id)}">✏️ Edit</button>
                         <button class="btn btn-danger btn-xs" data-del-prod="${esc(p.id)}">✕</button>
                       </div>
                     </td>
@@ -1864,7 +1767,6 @@
           </div>
         </div>
 
-        <!-- Preset Add-ons -->
         <div class="card">
           <div class="card-header">
             <h3>✨ Preset Add-ons (Pico, Fall, Lining) (${addons.length})</h3>
@@ -1880,7 +1782,7 @@
                     <td><strong style="color:var(--red-dark);">${fmtMoney(a.rate)}</strong></td>
                     <td>
                       <div style="display:flex; gap:5px;">
-                        <button class="btn btn-outline btn-xs" data-edit-addon="${esc(a.id)}" title="Edit Add-on">✏️ Edit</button>
+                        <button class="btn btn-outline btn-xs" data-edit-addon="${esc(a.id)}">✏️ Edit</button>
                         <button class="btn btn-danger btn-xs" data-del-addon="${esc(a.id)}">✕</button>
                       </div>
                     </td>
@@ -1897,37 +1799,27 @@
     $("cat-add-product").addEventListener("click", () => openQuickModal("product"));
     $("cat-add-addon").addEventListener("click", () => openQuickModal("addon"));
 
-    el.querySelectorAll("[data-edit-prod]").forEach((b) => {
-      b.addEventListener("click", () => {
-        const prod = products.find((p) => p.id === b.getAttribute("data-edit-prod"));
-        if (prod) openQuickModal("product", prod);
-      });
-    });
-    el.querySelectorAll("[data-del-prod]").forEach((b) => {
-      b.addEventListener("click", () => {
-        API.deleteProductOptimistic(state.data, b.getAttribute("data-del-prod"), state.session, (err) => showToast("Sync error: " + err.message));
-        render();
-        showToast("Product removed");
-      });
-    });
-    el.querySelectorAll("[data-edit-addon]").forEach((b) => {
-      b.addEventListener("click", () => {
-        const addon = addons.find((a) => a.id === b.getAttribute("data-edit-addon"));
-        if (addon) openQuickModal("addon", addon);
-      });
-    });
-    el.querySelectorAll("[data-del-addon]").forEach((b) => {
-      b.addEventListener("click", () => {
-        API.deleteAddonOptimistic(state.data, b.getAttribute("data-del-addon"), state.session, (err) => showToast("Sync error: " + err.message));
-        render();
-        showToast("Add-on removed");
-      });
-    });
+    el.querySelectorAll("[data-edit-prod]").forEach((b) => b.addEventListener("click", () => {
+      const prod = products.find((p) => p.id === b.getAttribute("data-edit-prod"));
+      if (prod) openQuickModal("product", prod);
+    }));
+    el.querySelectorAll("[data-del-prod]").forEach((b) => b.addEventListener("click", () => {
+      API.deleteProductOptimistic(state.data, b.getAttribute("data-del-prod"), state.session, (err) => showToast("Sync error: " + err.message));
+      render();
+      showToast("Product removed");
+    }));
+    el.querySelectorAll("[data-edit-addon]").forEach((b) => b.addEventListener("click", () => {
+      const addon = addons.find((a) => a.id === b.getAttribute("data-edit-addon"));
+      if (addon) openQuickModal("addon", addon);
+    }));
+    el.querySelectorAll("[data-del-addon]").forEach((b) => b.addEventListener("click", () => {
+      API.deleteAddonOptimistic(state.data, b.getAttribute("data-del-addon"), state.session, (err) => showToast("Sync error: " + err.message));
+      render();
+      showToast("Add-on removed");
+    }));
   }
 
-  // ============================================================
-  // 6. CUSTOMERS DIRECTORY
-  // ============================================================
+  // 6. CUSTOMERS
   function renderCustomers(el) {
     const q = state.searchQuery.toLowerCase();
     const customers = (state.data.customers || []).filter((c) =>
@@ -1969,27 +1861,20 @@
     `;
 
     $("cust-new-order-btn").addEventListener("click", () => setView("quick-order"));
-    el.querySelectorAll("[data-quick-for]").forEach((b) => {
-      b.addEventListener("click", () => {
-        const cust = customers.find((c) => c.id === b.getAttribute("data-quick-for"));
-        state.draft = makeFreshDraft();
-        if (cust) {
-          state.draft.customer = cust;
-          state.draft.phone = cust.phone;
-          state.draft.name = cust.name;
-          state.draft.address = cust.address || "";
-          state.draft.style_notes = cust.style_notes || "";
-          const prev = (state.data.measurements || []).find((m) => m.customer_id === cust.id);
-          if (prev && prev.specs) state.draft.measurements = { ...prev.specs };
-        }
-        setView("quick-order");
-      });
-    });
+    el.querySelectorAll("[data-quick-for]").forEach((b) => b.addEventListener("click", () => {
+      const cust = customers.find((c) => c.id === b.getAttribute("data-quick-for"));
+      state.draft = makeFreshDraft();
+      if (cust) {
+        state.draft.customer = cust; state.draft.phone = cust.phone; state.draft.name = cust.name;
+        state.draft.address = cust.address || ""; state.draft.style_notes = cust.style_notes || "";
+        const prev = (state.data.measurements || []).find((m) => m.customer_id === cust.id);
+        if (prev && prev.specs) state.draft.measurements = { ...prev.specs };
+      }
+      setView("quick-order");
+    }));
   }
 
-  // ============================================================
-  // 7. EMPLOYEES & WAGES (CUSTOM ROLES + AUTO PRESET PRODUCT WAGES)
-  // ============================================================
+  // 7. EMPLOYEES & WAGES
   function renderEmployees(el) {
     const staff = state.data.staff || [];
     const orders = state.data.orders || [];
@@ -2040,7 +1925,7 @@
           <div class="card-header">
             <div>
               <h3>⚙️ Preset Wage Chart per Product (Hidden from Customer Order Form)</h3>
-              <p style="font-size:12px; color:var(--muted);">Edit the preset Cutting Master & Stitching Master wage for each product below.</p>
+              <p style="font-size:12px; color:var(--muted);">Edit preset Cutting Master & Stitching Master wages for each product below.</p>
             </div>
           </div>
           <div class="table-wrap">
@@ -2065,30 +1950,22 @@
     `;
 
     if ($("btn-add-emp")) $("btn-add-emp").addEventListener("click", () => openQuickModal("employee"));
-    el.querySelectorAll("[data-edit-emp]").forEach((b) => {
-      b.addEventListener("click", () => {
-        const emp = staff.find((x) => x.id === b.getAttribute("data-edit-emp"));
-        if (emp) openQuickModal("employee", emp);
-      });
-    });
-    el.querySelectorAll("[data-del-emp]").forEach((b) => {
-      b.addEventListener("click", () => {
-        API.deleteStaffOptimistic(state.data, b.getAttribute("data-del-emp"), state.session, (err) => showToast("Sync error: " + err.message));
-        render();
-        showToast("Employee removed");
-      });
-    });
-    el.querySelectorAll("[data-edit-wage-prod]").forEach((b) => {
-      b.addEventListener("click", () => {
-        const prod = products.find((p) => p.id === b.getAttribute("data-edit-wage-prod"));
-        if (prod) openQuickModal("product", prod);
-      });
-    });
+    el.querySelectorAll("[data-edit-emp]").forEach((b) => b.addEventListener("click", () => {
+      const emp = staff.find((x) => x.id === b.getAttribute("data-edit-emp"));
+      if (emp) openQuickModal("employee", emp);
+    }));
+    el.querySelectorAll("[data-del-emp]").forEach((b) => b.addEventListener("click", () => {
+      API.deleteStaffOptimistic(state.data, b.getAttribute("data-del-emp"), state.session, (err) => showToast("Sync error: " + err.message));
+      render();
+      showToast("Employee removed");
+    }));
+    el.querySelectorAll("[data-edit-wage-prod]").forEach((b) => b.addEventListener("click", () => {
+      const prod = products.find((p) => p.id === b.getAttribute("data-edit-wage-prod"));
+      if (prod) openQuickModal("product", prod);
+    }));
   }
 
-  // ============================================================
-  // 8. DEDICATED FINANCES TAB (MONTHLY REPORT + THIS MONTH'S EARNINGS + EXPENSES)
-  // ============================================================
+  // 8. FINANCES (MONTHLY REPORT + THIS MONTH'S EARNINGS)
   function renderFinances(el) {
     const orders = state.data.orders || [];
     const payments = state.data.payments || [];
@@ -2101,7 +1978,6 @@
     const unpaid = orders.filter((o) => Number(o.balance_due) > 0);
 
     el.innerHTML = `
-      <!-- Royal Hero Banner: This Month's Earnings -->
       <div class="finance-hero">
         <div>
           <div class="label">Monthly Net Earnings • ${esc(formatMonthLabel(selMonth.month))}</div>
@@ -2121,7 +1997,6 @@
         </div>
       </div>
 
-      <!-- Monthly Financial Breakdown Table & Visual Chart -->
       <div class="grid-2" style="align-items:start;">
         <div class="card">
           <div class="card-header">
@@ -2130,9 +2005,7 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead>
-                <tr><th>Month</th><th>Orders</th><th>Billed</th><th>Collected</th><th>Wages</th><th>Expenses</th><th>Net Profit</th></tr>
-              </thead>
+              <thead><tr><th>Month</th><th>Orders</th><th>Billed</th><th>Collected</th><th>Wages</th><th>Expenses</th><th>Net Profit</th></tr></thead>
               <tbody>
                 ${monthly.map((m) => `
                   <tr style="${m.month === selMonth.month ? "background:var(--gold-soft);" : ""}">
@@ -2162,7 +2035,6 @@
             `).join("")}
           </div>
 
-          <!-- Log Shop Expense -->
           <div style="margin-top:18px; border-top:1px solid var(--border); padding-top:12px;">
             <h4 style="font-size:13.5px; color:var(--red-dark); margin-bottom:8px;">➕ Log Shop Expense (Lining, Rent, Electricity)</h4>
             <form id="add-expense-form" class="grid-2">
@@ -2185,7 +2057,6 @@
         </div>
       </div>
 
-      <!-- Pending Customer Balances -->
       <div class="card">
         <div class="card-header">
           <h3>💳 Pending Customer Bills (${unpaid.length}) — Settle Any Order (Including Delivered)</h3>
@@ -2215,7 +2086,6 @@
         </div>
       </div>
 
-      <!-- Recent Expenses & Payment Ledger -->
       <div class="grid-2" style="align-items:start;">
         <div class="card">
           <h3 style="margin-bottom:10px;">Recent Payment Collections</h3>
@@ -2255,10 +2125,8 @@
     $("add-expense-form").addEventListener("submit", (e) => {
       e.preventDefault();
       API.addExpenseOptimistic(state.data, {
-        date: $("exp-date").value,
-        category: $("exp-cat").value,
-        description: $("exp-desc").value.trim(),
-        amount: Number($("exp-amt").value) || 0
+        date: $("exp-date").value, category: $("exp-cat").value,
+        description: $("exp-desc").value.trim(), amount: Number($("exp-amt").value) || 0
       }, state.session, (err) => showToast("Sync error: " + err.message));
       render();
       showToast("Shop expense recorded!");
@@ -2279,9 +2147,7 @@
     });
   }
 
-  // ============================================================
-  // UTILITIES: VOICE, LIGHTBOX, TAILOR JOB SLIP & CUSTOMER INVOICE
-  // ============================================================
+  // UTILITIES
   function setupVoiceButton(btn, targetInput, onTranscript) {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     btn.addEventListener("click", () => {
@@ -2394,15 +2260,16 @@
   }
 
   // ============================================================
-  // INIT & FUN SCISSOR CURSOR TOGGLE
+  // INIT
   // ============================================================
   function init() {
     $("header-boutique-name").textContent = CFG.BOUTIQUE_NAME;
     $("header-date").textContent = new Date().toLocaleDateString("en-IN", {
       weekday: "long", year: "numeric", month: "short", day: "numeric"
     });
+    updateLoginModeBadge();
 
-    // Fun Scissor Mouse Cursor Toggle + Cute Click Snip
+    // Fun Scissor Mouse Cursor Toggle + Cute Snip Sparkle
     let scissorOn = localStorage.getItem("kalanjali_scissor_cursor") !== "off";
     const applyScissor = () => {
       document.body.classList.toggle("scissor-cursor", scissorOn);
@@ -2436,12 +2303,19 @@
       render();
     });
 
+    function openSettingsModal() {
+      $("settings-api-url").value = API.getApiUrl();
+      $("settings-feedback").textContent = "";
+      $("settings-modal").classList.add("open");
+    }
+
     function enterApp(user) {
       state.session = user;
       sessionStorage.setItem("kalanjali_session", JSON.stringify(user));
       $("login-screen").style.display = "none";
       $("app-shell").style.display = "flex";
       applyRoleVisibility();
+      updateSyncPill(false);
 
       const cached = API.getCachedData();
       if (cached) { state.data = cached; render(); }
@@ -2453,11 +2327,17 @@
     $("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       $("login-error").textContent = "";
+      const btn = $("login-submit-btn");
+      btn.disabled = true;
+      btn.textContent = "Verifying...";
       try {
         const user = await API.login($("pin-input").value.trim());
         enterApp(user);
       } catch (err) {
         $("login-error").textContent = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Unlock Studio";
       }
     });
 
@@ -2476,6 +2356,7 @@
       $("app-shell").style.display = "none";
       $("login-screen").style.display = "flex";
       $("pin-input").value = "";
+      updateLoginModeBadge();
     });
 
     $("global-search").addEventListener("input", (e) => {
@@ -2485,6 +2366,10 @@
     });
     $("refresh-btn").addEventListener("click", () => syncFromCloud(false));
 
+    // Settings Modal (Accessible from BOTH Login Screen & Topbar!)
+    $("login-settings-btn").addEventListener("click", openSettingsModal);
+    $("sync-status-btn").addEventListener("click", openSettingsModal);
+
     // Modals Close
     $("close-assign-btn").addEventListener("click", () => $("assign-modal").classList.remove("open"));
     $("close-settle-btn").addEventListener("click", () => $("settle-modal").classList.remove("open"));
@@ -2492,34 +2377,49 @@
     $("close-settings-btn").addEventListener("click", () => $("settings-modal").classList.remove("open"));
     $("close-lightbox-btn").addEventListener("click", () => $("lightbox-modal").classList.remove("open"));
 
-    $("sync-status-btn").addEventListener("click", () => {
-      $("settings-api-url").value = API.getApiUrl();
-      $("settings-feedback").textContent = "";
-      $("settings-modal").classList.add("open");
-    });
     $("test-connect-btn").addEventListener("click", async () => {
-      const url = $("settings-api-url").value.trim();
-      $("settings-feedback").textContent = "Testing connection...";
+      const url = API.sanitizeApiUrl($("settings-api-url").value);
+      $("settings-api-url").value = url;
+      $("settings-feedback").style.color = "var(--muted)";
+      $("settings-feedback").textContent = "Testing connection (Fetch + JSONP)...";
       try {
         const res = await API.testConnection(url);
         $("settings-feedback").style.color = "var(--success)";
-        $("settings-feedback").textContent = "✓ Connected: " + (res.app || "API OK");
+        $("settings-feedback").textContent = "✓ Connected! " + (res.app || "API Ready");
       } catch (err) {
         $("settings-feedback").style.color = "var(--danger)";
-        $("settings-feedback").textContent = "✕ Error: " + err.message;
+        $("settings-feedback").textContent = "✕ " + err.message;
       }
     });
+
     $("save-settings-btn").addEventListener("click", async () => {
-      API.setApiUrl($("settings-api-url").value.trim());
+      const clean = API.setApiUrl($("settings-api-url").value);
+      $("settings-api-url").value = clean;
       $("settings-modal").classList.remove("open");
       updateSyncPill(false);
-      await syncFromCloud(false);
+      $("login-error").textContent = "";
+      if (state.session) await syncFromCloud(false);
+      else showToast(clean ? "Cloud URL saved! Enter your PIN to unlock." : "Switched to Local Mode.");
     });
+
+    $("use-local-btn").addEventListener("click", () => {
+      API.setApiUrl("");
+      $("settings-api-url").value = "";
+      $("settings-modal").classList.remove("open");
+      updateSyncPill(false);
+      $("login-error").textContent = "";
+      if (state.session) {
+        state.data = API.getCachedData();
+        render();
+      }
+      showToast("Switched to Local Mode (works offline with zero errors).");
+    });
+
     $("reset-demo-btn").addEventListener("click", () => {
       state.data = API.resetDemoData();
       $("settings-modal").classList.remove("open");
-      render();
-      showToast("Demo data restored!");
+      if (state.session) render();
+      showToast("Local demo data reset!");
     });
   }
 

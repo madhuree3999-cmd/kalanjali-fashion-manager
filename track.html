@@ -76,6 +76,19 @@
       }
       function fmtMoney(n) { return CFG.CURRENCY + Number(n || 0).toLocaleString("en-IN"); }
 
+      function jsonpTrack(apiUrl, code) {
+        return new Promise((resolve, reject) => {
+          const cb = "__track_cb_" + Date.now();
+          const s = document.createElement("script");
+          const t = setTimeout(() => { cleanup(); reject(new Error("timeout")); }, 12000);
+          function cleanup() { clearTimeout(t); delete window[cb]; if (s.parentNode) s.parentNode.removeChild(s); }
+          window[cb] = (data) => { cleanup(); resolve(data); };
+          s.src = `${apiUrl}?action=track&order=${encodeURIComponent(code)}&callback=${cb}`;
+          s.onerror = () => { cleanup(); reject(new Error("err")); };
+          document.head.appendChild(s);
+        });
+      }
+
       async function lookupOrder(orderId) {
         const out = document.getElementById("track-result");
         const code = String(orderId || "").trim().toUpperCase();
@@ -83,19 +96,25 @@
         out.innerHTML = `<div class="card" style="text-align:center; color:var(--muted);">Fetching live status for <strong>${esc(code)}</strong>...</div>`;
 
         const params = new URLSearchParams(window.location.search);
-        const apiUrl = (params.get("api") || localStorage.getItem("kalanjali_api_url") || CFG.APPS_SCRIPT_URL || "").trim();
+        const rawApi = params.get("api") || localStorage.getItem("kalanjali_api_url_v4") || CFG.APPS_SCRIPT_URL || "";
+        const apiUrl = String(rawApi).trim().replace(/\/macros\/u\/\d+\/s\//i, "/macros/s/");
 
         let order = null;
         if (apiUrl.startsWith("https://script.google.com/")) {
           try {
-            const res = await fetch(`${apiUrl}?action=track&order=${encodeURIComponent(code)}`, { redirect: "follow" });
+            const res = await fetch(`${apiUrl}?action=track&order=${encodeURIComponent(code)}`, { mode: "cors", credentials: "omit", redirect: "follow" });
             const json = await res.json();
             if (json.ok && json.order) order = json.order;
-          } catch (e) {}
+          } catch (e) {
+            try {
+              const jRes = await jsonpTrack(apiUrl, code);
+              if (jRes && jRes.ok && jRes.order) order = jRes.order;
+            } catch (e2) {}
+          }
         }
 
         if (!order) {
-          for (const key of ["kalanjali_cloud_cache_v3", "kalanjali_db_v3"]) {
+          for (const key of ["kalanjali_cloud_cache_v4", "kalanjali_db_v4"]) {
             try {
               const raw = localStorage.getItem(key);
               if (!raw) continue;
