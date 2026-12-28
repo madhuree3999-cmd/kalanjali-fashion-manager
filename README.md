@@ -1,7 +1,7 @@
-# Kalanjali Fashion Designer Management App (v6)
+# Kalanjali Fashion Designer Management App (v7.0 — Royal Atelier Edition)
 
-## What's New in v6
-- **Hourly-Only, Non-Blocking Check-In & Check-Out:** Only Hourly Masters see the Check-In / Check-Out bar. Checking out never waits for Owner approval — masters can check in and out freely every day, creating review slots that the Owner can approve anytime (even 2–3 days later) with automatic 1-hour lunch break deduction.
-- **3 Pay Structures (Hourly, Monthly Salary, Piece-Rate):** Added **Monthly Salary Package** for Front Desk, Receptionists, and Helpers alongside Hourly Masters and Piece-Rate Tailors.
-- **Owner Daily Tick-Box Attendance & Pro-Rata Salary:** Clicking any Monthly employee opens a daily checkbox calendar for the month — tick Present, untick Absent. Salary auto-calculates pro-rata (`Monthly Package ÷ Days in Month × Days Present`) with a full printable Monthly Report (Days Present, Days Absent, Daily Rate, Total Earned).
-- **Custom Per-Product Production Boards:** Inside `Products & Add-ons`, create custom production boards (e.g., `Maggam / Work`, `Ironing & Finishing`, `Embroidery`) and pick which boards each product uses. Orders automatically follow only their assigned boards and skip unselected stages, including on the live customer tracking page (`track.html`).
+## What's New in v7.0
+- **Refined Luxury Red & Gold Atelier UI:** Upgraded velvet crimson & champagne gold palette, subtle silk-ivory backdrop lighting, frosted glass topbar, smooth gold-sheen button sweeps, subtle view transitions, blurred modal overlays, custom champagne-gold scrollbars, and a refined golden tailor scissor cursor (`✂️`).
+- **Save & Print Master Slip (Order Taking):** Print a dedicated Master Workshop & Measurement Sheet right from the **New Order** screen (`🖨️ Save & Print Master Slip` or `👁️ Print Draft`) featuring fabric color swatches, every garment & add-on note, full Juvee measurements, custom workflow route, Tracking QR, and Master/QC sign-off lines.
+- **Inline Editable Add-on Price & Notes:** Adjust any selected add-on's price (`₹`) and type custom instructions for the master right inside **New Order**—plus add one-time custom add-ons on the spot without leaving the order screen.
+- **Zero Backend Migration Hassle:** 100% compatible with your existing v6 `Code.gs` and Google Sheet (`Kalanjali_DB`).

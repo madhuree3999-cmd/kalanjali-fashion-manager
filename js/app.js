@@ -938,6 +938,9 @@
     updateNavBadges();
     renderHourlyMasterAttendanceBar();
     const container = $("page-body");
+    container.classList.remove("view-animate");
+    void container.offsetWidth;
+    container.classList.add("view-animate");
     if (state.view === "dashboard") return renderDashboard(container);
     if (state.view === "quick-order") return renderQuickOrder(container);
     if (state.view === "edit-order") return renderEditOrder(container);
@@ -1231,7 +1234,31 @@
                     <div class="field" style="grid-column: span 2;"><label>Select Preset Add-on</label><div class="inline-input-btn"><select id="q-addon-select"><option value="">-- Choose Add-on --</option>${allAddons.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${fmtMoney(a.rate)})</option>`).join("")}</select><button type="button" id="btn-add-addon-preset" class="btn btn-primary btn-sm">+ New Add-on</button></div></div>
                   </div>
                   <div style="margin:4px 0 9px; display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><span style="font-size:11.5px; color:var(--muted); font-weight:600;">Quick Tap:</span>${allAddons.slice(0, 6).map((a) => `<button type="button" class="pill-btn" data-quick-addon="${esc(a.id)}">+ ${esc(a.name)} (${fmtMoney(a.rate)})</button>`).join("")}</div>
-                  <div class="field"><label>Selected Add-ons</label><div style="min-height:38px; border:1px solid var(--border); border-radius:8px; padding:6px 10px; display:flex; gap:6px; flex-wrap:wrap; align-items:center; background:#FFF;">${d.selected_addons.length ? d.selected_addons.map((a, idx) => `<span class="addon-chip">${esc(a.name)} (${fmtMoney(a.rate)}) <button type="button" data-rm-addon="${idx}">×</button></span>`).join("") : `<span style="font-size:12px; color:var(--muted);">No add-ons picked yet</span>`}</div></div>
+                  <div class="field">
+                    <label>
+                      <span>Selected Add-ons (Edit Price ₹ or Add Master Note Directly)</span>
+                      <span style="font-size:11px; color:var(--gold-dark);">${d.selected_addons.length} active</span>
+                    </label>
+                    <div class="addon-edit-list">
+                      ${d.selected_addons.length ? d.selected_addons.map((a, idx) => `
+                        <div class="addon-edit-row">
+                          <div class="addon-edit-name">✦ ${esc(a.name)}</div>
+                          <div class="addon-price-wrap">
+                            <span>₹</span>
+                            <input type="number" min="0" data-edit-addon-rate="${idx}" value="${esc(a.rate)}" title="Adjust add-on price for this order" />
+                          </div>
+                          <input type="text" class="addon-note-input" data-edit-addon-note="${idx}" value="${esc(a.note || "")}" placeholder="Add note for master (e.g. wide gold piping)..." />
+                          <button type="button" class="btn btn-danger btn-xs" data-rm-addon="${idx}" title="Remove">×</button>
+                        </div>
+                      `).join("") : `<div style="border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:12px; color:var(--muted); background:#FFF;">No add-ons picked yet — tap any preset above or add a custom add-on below.</div>`}
+                    </div>
+                    <div class="custom-addon-bar">
+                      <input id="q-oneoff-name" type="text" placeholder="Custom one-time add-on name..." />
+                      <input id="q-oneoff-rate" type="number" min="0" placeholder="₹ Price" />
+                      <input id="q-oneoff-note" type="text" placeholder="Note for master (optional)..." />
+                      <button type="button" id="btn-add-oneoff-addon" class="btn btn-gold btn-xs">+ Add</button>
+                    </div>
+                  </div>
                   <div style="display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; margin-top:8px;">
                     <div style="flex:1; min-width:190px;"><div style="font-size:11.5px; font-weight:600; color:var(--muted); margin-bottom:4px;">Cloth & Reference Photos</div><div class="photo-grid">${d.photos.map((src, i) => `<div class="photo-item"><img class="photo-thumb" src="${src}" alt="Cloth" data-zoom="${src}" /><button type="button" class="photo-del" data-del-qphoto="${i}">×</button></div>`).join("")}<label class="upload-box">📷 Add Photo<input id="q-photo-input" type="file" accept="image/*" multiple style="display:none;" /></label></div></div>
                     <div style="flex:1; min-width:190px;" class="field"><label>Notes for This Product</label><textarea id="q-item-notes" rows="2">${esc(d.item_notes)}</textarea></div>
@@ -1248,7 +1275,7 @@
             ${d.cart_items.length ? `
               <div style="margin-top:12px; border-top:1.5px dashed var(--gold-border); padding-top:10px;">
                 <div style="font-size:12px; font-weight:800; color:var(--red-dark); margin-bottom:6px;">COMBINED ORDER ITEMS (${d.cart_items.length})</div>
-                ${d.cart_items.map((it, idx) => `<div class="cart-item-row"><div style="display:flex; align-items:center; gap:9px;"><div class="color-swatch" style="background:${esc(it.fabric_color)};"></div><div><strong>${idx + 1}. ${esc(it.product_name)}</strong> × ${it.qty} @ ${fmtMoney(it.rate)}${it.addons.length ? `<div style="font-size:11.5px; color:var(--muted);">Add-ons: ${it.addons.map((a) => `${esc(a.name)} (${fmtMoney(a.rate)})`).join(", ")}</div>` : ""}</div></div><div style="display:flex; align-items:center; gap:8px;"><strong style="color:var(--red-dark);">${fmtMoney(it.item_total)}</strong><button type="button" class="btn btn-danger btn-xs" data-rm-cart="${idx}">✕</button></div></div>`).join("")}
+                ${d.cart_items.map((it, idx) => `<div class="cart-item-row"><div style="display:flex; align-items:center; gap:9px;"><div class="color-swatch" style="background:${esc(it.fabric_color)};"></div><div><strong>${idx + 1}. ${esc(it.product_name)}</strong> × ${it.qty} @ ${fmtMoney(it.rate)}${it.addons.length ? `<div style="font-size:11.5px; color:var(--muted);">Add-ons: ${it.addons.map((a) => `${esc(a.name)} (${fmtMoney(a.rate)})${a.note ? " — <em>" + esc(a.note) + "</em>" : ""}`).join(", ")}</div>` : ""}</div></div><div style="display:flex; align-items:center; gap:8px;"><strong style="color:var(--red-dark);">${fmtMoney(it.item_total)}</strong><button type="button" class="btn btn-danger btn-xs" data-rm-cart="${idx}">✕</button></div></div>`).join("")}
               </div>
             ` : ""}
           </div>
@@ -1280,9 +1307,14 @@
           </div>
           <div id="b-due-box" class="bill-due-box ${bill.balance <= 0 ? "paid" : ""}"><span>${bill.balance <= 0 ? "Fully Paid ✓" : "Balance Due"}</span><span id="b-balance">${fmtMoney(bill.balance)}</span></div>
           <div style="display:flex; flex-direction:column; gap:8px;">
-            <button type="button" id="btn-save-wa" class="btn btn-primary btn-full" style="padding:10px;">💬 Save & Share WhatsApp Bill</button>
-            <button type="button" id="btn-save-new" class="btn btn-gold btn-full">➕ Save & Create New Order</button>
-            <div class="grid-2"><button type="button" id="btn-save-only" class="btn btn-outline btn-sm">💾 Save Only</button><button type="button" id="btn-reset-form" class="btn btn-danger btn-sm">Clear All</button></div>
+            <button type="button" id="btn-save-wa" class="btn btn-primary btn-full" style="padding:10.5px;">💬 Save & WhatsApp Bill + Track</button>
+            <button type="button" id="btn-save-print" class="btn btn-gold btn-full" style="padding:10px;">🖨️ Save & Print Master Slip</button>
+            <button type="button" id="btn-save-new" class="btn btn-outline btn-full">➕ Save & Create New Order</button>
+            <div class="grid-2">
+              <button type="button" id="btn-save-only" class="btn btn-outline btn-sm">💾 Save Only</button>
+              <button type="button" id="btn-print-draft" class="btn btn-outline btn-sm" title="Print measurements & add-ons for Master without saving yet">👁️ Print Draft</button>
+            </div>
+            <button type="button" id="btn-reset-form" class="btn btn-danger btn-xs btn-full">Clear Form</button>
           </div>
         </aside>
       </div>
@@ -1327,10 +1359,25 @@
 
     if (!d.addons_minimized) {
       $("q-color").addEventListener("input", (e) => { d.fabric_color = e.target.value; });
-      $("q-addon-select").addEventListener("change", (e) => { const addon = (state.data.addons || []).find((a) => a.id === e.target.value); if (addon) { d.selected_addons.push({ name: addon.name, rate: addon.rate }); render(); } });
-      el.querySelectorAll("[data-quick-addon]").forEach((b) => b.addEventListener("click", () => { const addon = (state.data.addons || []).find((a) => a.id === b.getAttribute("data-quick-addon")); if (addon) { d.selected_addons.push({ name: addon.name, rate: addon.rate }); render(); } }));
+      $("q-addon-select").addEventListener("change", (e) => { const addon = (state.data.addons || []).find((a) => a.id === e.target.value); if (addon) { d.selected_addons.push({ name: addon.name, rate: Number(addon.rate) || 0, note: "" }); render(); } });
+      el.querySelectorAll("[data-quick-addon]").forEach((b) => b.addEventListener("click", () => { const addon = (state.data.addons || []).find((a) => a.id === b.getAttribute("data-quick-addon")); if (addon) { d.selected_addons.push({ name: addon.name, rate: Number(addon.rate) || 0, note: "" }); render(); } }));
+      el.querySelectorAll("[data-edit-addon-rate]").forEach((inp) => inp.addEventListener("input", () => {
+        const idx = Number(inp.getAttribute("data-edit-addon-rate"));
+        if (d.selected_addons[idx]) { d.selected_addons[idx].rate = Number(inp.value) || 0; refreshBillingUI(); }
+      }));
+      el.querySelectorAll("[data-edit-addon-note]").forEach((inp) => inp.addEventListener("input", () => {
+        const idx = Number(inp.getAttribute("data-edit-addon-note"));
+        if (d.selected_addons[idx]) d.selected_addons[idx].note = inp.value;
+      }));
+      $("btn-add-oneoff-addon").addEventListener("click", () => {
+        const nm = $("q-oneoff-name").value.trim();
+        if (!nm) return showToast("Enter a custom add-on name first.");
+        d.selected_addons.push({ name: nm, rate: Number($("q-oneoff-rate").value) || 0, note: $("q-oneoff-note").value.trim() });
+        render();
+        showToast(`Added "${nm}" to this order!`);
+      });
       el.querySelectorAll("[data-rm-addon]").forEach((b) => b.addEventListener("click", () => { d.selected_addons.splice(Number(b.getAttribute("data-rm-addon")), 1); render(); }));
-      $("btn-add-addon-preset").addEventListener("click", () => openQuickModal("addon", null, (addon) => { d.selected_addons.push({ name: addon.name, rate: addon.rate }); }));
+      $("btn-add-addon-preset").addEventListener("click", () => openQuickModal("addon", null, (addon) => { d.selected_addons.push({ name: addon.name, rate: Number(addon.rate) || 0, note: "" }); }));
       $("q-item-notes").addEventListener("input", (e) => { d.item_notes = e.target.value; });
       $("q-photo-input").addEventListener("change", async (e) => {
         const files = Array.from(e.target.files || []); if (!files.length) return;
@@ -1382,12 +1429,39 @@
       state.draft = makeFreshDraft();
       showToast(`Order ${saved.id} saved with custom workflow!`);
       if (mode === "wa") { window.open(buildWhatsAppLink(saved.customer_phone, orderBillMessage(saved)), "_blank"); setView("dashboard"); }
-      else if (mode === "new") render(); else setView("dashboard");
+      else if (mode === "print") { setView("dashboard"); setTimeout(() => printJobSlip(saved.id), 180); }
+      else if (mode === "new") render();
+      else setView("dashboard");
+    }
+
+    function printCurrentDraftSlip() {
+      const items = d.cart_items.length ? [...d.cart_items] : [{
+        item_no: `${previewOrderCode}-1`, category: d.category, product_name: d.product_name,
+        qty: Number(d.qty) || 1, rate: Number(d.rate) || 0, fabric_color: d.fabric_color,
+        addons: [...d.selected_addons], notes: d.item_notes
+      }];
+      const draftOrder = {
+        id: previewOrderCode + " (DRAFT)",
+        customer_name: d.name.trim() || "Walk-In Customer",
+        customer_phone: d.phone,
+        garment_type: items[0].category || d.category,
+        garment_title: items.length === 1 ? `${items[0].product_name} ×${items[0].qty}` : `${items[0].product_name} + ${items.length - 1} more`,
+        items,
+        workflow_stages: activeWf,
+        order_date: d.order_date,
+        delivery_date: d.delivery_date,
+        due_time: d.due_time,
+        measurements: { ...d.measurements },
+        fitting_notes: d.fitting_notes.trim()
+      };
+      printOrderSlipObject(draftOrder, []);
     }
 
     $("btn-save-wa").addEventListener("click", () => submitDraft("wa"));
+    $("btn-save-print").addEventListener("click", () => submitDraft("print"));
     $("btn-save-new").addEventListener("click", () => submitDraft("new"));
     $("btn-save-only").addEventListener("click", () => submitDraft("only"));
+    $("btn-print-draft").addEventListener("click", printCurrentDraftSlip);
     $("btn-reset-form").addEventListener("click", () => { state.draft = makeFreshDraft(); render(); });
   }
 
@@ -1471,7 +1545,7 @@
               </div>
             ` : ""}
 
-            ${(o.items && o.items.length) ? `<div style="margin-top:10px; border-top:1px solid var(--border); padding-top:10px;"><div style="font-size:12px; font-weight:700; color:var(--red-dark); margin-bottom:6px;">PRODUCTS IN THIS ORDER</div>${o.items.map((it, i) => `<div class="cart-item-row"><div style="display:flex; align-items:center; gap:8px;"><div class="color-swatch" style="background:${esc(it.fabric_color || "#8B1E24")};"></div><div><strong>${i + 1}. ${esc(it.product_name)}</strong> × ${it.qty || 1}${(it.addons && it.addons.length) ? `<div style="font-size:11.5px; color:var(--muted);">Add-ons: ${it.addons.map((a) => `${esc(a.name)} (${fmtMoney(a.rate)})`).join(", ")}</div>` : ""}</div></div>${isStaffDesk() ? `<strong>${fmtMoney(it.item_total)}</strong>` : ""}</div>`).join("")}</div>` : ""}
+            ${(o.items && o.items.length) ? `<div style="margin-top:10px; border-top:1px solid var(--border); padding-top:10px;"><div style="font-size:12px; font-weight:700; color:var(--red-dark); margin-bottom:6px;">PRODUCTS IN THIS ORDER</div>${o.items.map((it, i) => `<div class="cart-item-row"><div style="display:flex; align-items:center; gap:8px;"><div class="color-swatch" style="background:${esc(it.fabric_color || "#8B1E24")};"></div><div><strong>${i + 1}. ${esc(it.product_name)}</strong> × ${it.qty || 1}${(it.addons && it.addons.length) ? `<div style="font-size:11.5px; color:var(--muted);">Add-ons: ${it.addons.map((a) => `${esc(a.name)} (${fmtMoney(a.rate)})${a.note ? " — <em>" + esc(a.note) + "</em>" : ""}`).join(", ")}</div>` : ""}</div></div>${isStaffDesk() ? `<strong>${fmtMoney(it.item_total)}</strong>` : ""}</div>`).join("")}</div>` : ""}
           </div>
 
           <div class="card">
@@ -2145,28 +2219,78 @@
     root.querySelectorAll("[data-zoom]").forEach((img) => img.addEventListener("click", () => { $("lightbox-img").src = img.getAttribute("data-zoom"); $("lightbox-modal").classList.add("open"); }));
   }
 
-  function printJobSlip(orderId) {
-    const o = (state.data.orders || []).find((x) => x.id === orderId); if (!o) return;
-    const alts = (state.data.alterations || []).filter((a) => a.order_id === o.id);
+  function printOrderSlipObject(o, alts = []) {
     const fields = CFG.MEASUREMENT_TEMPLATES[o.garment_type] || CFG.MEASUREMENT_TEMPLATES["Blouse"];
-    const trackUrl = getTrackingUrl(o.id);
+    const trackCode = String(o.id || "").replace(" (DRAFT)", "");
+    const trackUrl = getTrackingUrl(trackCode);
+    const items = (o.items && o.items.length) ? o.items : [{ product_name: o.garment_title, category: o.garment_type, qty: 1, fabric_color: "#7E161E", addons: [], notes: "" }];
+
     $("print-slip-area").innerHTML = `
       <div class="slip-box">
-        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #8B1E24; padding-bottom:10px; margin-bottom:10px;">
+        <div class="slip-head">
           <div>
-            <h2 style="margin:0; color:#8B1E24;">${esc(CFG.BOUTIQUE_NAME)} — TAILOR JOB SLIP</h2>
-            <div>Order: <strong>${esc(o.id)}</strong> &nbsp;|&nbsp; Due: <strong>${esc(o.delivery_date)}</strong> &nbsp;|&nbsp; Route: ${getOrderWorkflow(o).filter((x) => x !== "Delivered").join(" → ")}</div>
+            <div style="font-size:10.5px; letter-spacing:1.2px; text-transform:uppercase; color:#8F6B11; font-weight:700;">MASTER WORKSHOP & MEASUREMENT SHEET</div>
+            <h2 style="margin:2px 0 4px; color:#7E161E; font-family:'Playfair Display',Georgia,serif;">${esc(CFG.BOUTIQUE_NAME)}</h2>
+            <div style="font-size:12.5px;">
+              Order ID: <strong>${esc(o.id)}</strong> &nbsp;|&nbsp;
+              Order Date: <strong>${esc(o.order_date || o.created_at || todayStr(0))}</strong> &nbsp;|&nbsp;
+              Delivery Due: <strong style="color:#7E161E;">${esc(o.delivery_date || "-")}${o.due_time ? " (" + esc(o.due_time) + ")" : ""}</strong>
+            </div>
+            <div style="font-size:11.5px; color:#555; margin-top:3px;">
+              Workflow Boards: <strong>${getOrderWorkflow(o).filter((x) => x !== "Delivered").join(" → ")}</strong>
+            </div>
           </div>
-          <img src="${qrImgUrl(trackUrl)}" style="width:74px; height:74px;" alt="QR" />
+          <div style="text-align:center;">
+            <img src="${qrImgUrl(trackUrl)}" style="width:74px; height:74px; border:1px solid #C89E32; padding:2px;" alt="QR" />
+            <div style="font-size:9.5px; color:#666;">${esc(trackCode)}</div>
+          </div>
         </div>
-        <div style="margin-bottom:8px;"><strong>Customer:</strong> ${esc(o.customer_name)} &nbsp;|&nbsp; <strong>Items:</strong> ${esc(o.garment_title)}</div>
-        ${(o.items && o.items.length) ? `<div style="margin-bottom:8px; font-size:12.5px;">${o.items.map((it, i) => `<div>${i + 1}. <strong>${esc(it.product_name)}</strong> ×${it.qty}${it.addons.length ? " — Add-ons: " + it.addons.map((a) => esc(a.name)).join(", ") : ""}</div>`).join("")}</div>` : ""}
-        <div class="slip-grid">${fields.map((f) => `<div class="slip-cell"><strong>${esc(tLabel(f.key, f.label))}:</strong> ${esc((o.measurements && o.measurements[f.key]) || "-")}</div>`).join("")}</div>
-        <div style="margin-top:8px;"><strong>Stitching Notes:</strong> ${esc(o.fitting_notes || "-")}</div>
-        ${alts.length ? `<div style="margin-top:6px;"><strong>Adjustments:</strong> ${alts.map((a) => esc(a.notes)).join(" | ")}</div>` : ""}
+
+        <div style="margin-bottom:10px; font-size:13px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <div><strong>Customer:</strong> ${esc(o.customer_name)}</div>
+          <div><strong>Total Items:</strong> ${items.reduce((s, it) => s + (Number(it.qty) || 1), 0)} pc(s)</div>
+        </div>
+
+        <div style="margin-bottom:10px;">
+          <div style="font-size:11px; font-weight:800; color:#7E161E; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:5px;">Garments, Colors & Add-ons</div>
+          ${items.map((it, i) => `
+            <div class="slip-item-card">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="display:inline-block; width:14px; height:14px; border-radius:3px; border:1px solid #444; background:${esc(it.fabric_color || "#7E161E")};"></span>
+                <strong>${i + 1}. ${esc(it.product_name)}</strong> (${esc(it.category || o.garment_type)}) × <strong>${it.qty || 1}</strong>
+              </div>
+              ${(it.addons && it.addons.length) ? `
+                <div style="margin-top:4px; padding-left:22px; font-size:12px;">
+                  <strong>Add-ons:</strong> ${it.addons.map((a) => `<span>${esc(a.name)}${a.note ? " [<em>" + esc(a.note) + "</em>]" : ""}</span>`).join(" &nbsp;•&nbsp; ")}
+                </div>
+              ` : ""}
+              ${it.notes ? `<div style="margin-top:3px; padding-left:22px; font-size:12px;"><strong>Item Note:</strong> ${esc(it.notes)}</div>` : ""}
+            </div>
+          `).join("")}
+        </div>
+
+        <div style="font-size:11px; font-weight:800; color:#7E161E; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:4px;">Body Measurements (${esc(o.garment_type)})</div>
+        <div class="slip-grid">
+          ${fields.map((f) => `<div class="slip-cell"><strong>${esc(tLabel(f.key, f.label))}:</strong> ${esc((o.measurements && o.measurements[f.key]) || "-")}</div>`).join("")}
+        </div>
+
+        <div style="margin-top:8px; font-size:12.5px;"><strong>Master / Stitching Notes:</strong> ${esc(o.fitting_notes || "-")}</div>
+        ${alts.length ? `<div style="margin-top:6px; font-size:12.5px;"><strong>Alterations / Adjustments:</strong> ${alts.map((a) => esc(a.notes)).join(" | ")}</div>` : ""}
+
+        <div class="slip-signoff">
+          <div>Cutting Master: _______________</div>
+          <div>Stitching Master: _______________</div>
+          <div>Quality Check: _______________</div>
+        </div>
       </div>
     `;
     window.print();
+  }
+
+  function printJobSlip(orderId) {
+    const o = (state.data.orders || []).find((x) => x.id === orderId); if (!o) return;
+    const alts = (state.data.alterations || []).filter((a) => a.order_id === o.id);
+    printOrderSlipObject(o, alts);
   }
 
   function printCustomerInvoice(orderId) {
@@ -2247,7 +2371,7 @@
     $("cursor-toggle-btn").addEventListener("click", () => { scissorOn = !scissorOn; localStorage.setItem("kalanjali_scissor_cursor", scissorOn ? "on" : "off"); applyScissor(); showToast(scissorOn ? "Golden Tailor Scissor cursor ON ✂️" : "Standard cursor restored"); });
     document.addEventListener("click", (e) => {
       if (!scissorOn || !e.target.closest("button, a, .pill-btn")) return;
-      const spark = document.createElement("span"); spark.className = "snip-spark"; spark.textContent = "✂️";
+      const spark = document.createElement("span"); spark.className = "snip-spark"; spark.textContent = "✦✂";
       spark.style.left = e.clientX + "px"; spark.style.top = e.clientY + "px";
       document.body.appendChild(spark); setTimeout(() => spark.remove(), 520);
     });
