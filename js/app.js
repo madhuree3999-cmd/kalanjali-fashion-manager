@@ -40,13 +40,13 @@
     };
   }
 
-  function makeFreshDraft() {
+  function makeFreshDraft(receiverName = "") {
     return {
       customer: null, phone: "", name: "", address: "", style_notes: "",
       schedule: "custom", order_date: todayStr(0), delivery_date: todayStr(5), due_time: "", delivery_charge: 0,
       category: "Blouse", product_name: "4 Dot Blouse", qty: 1, rate: 600, fabric_color: "#8B1E24",
       selected_addons: [], item_notes: "", addons_minimized: false, ws_opts_open: false, cart_items: [],
-      measurements: {}, workshop_meta: makeEmptyWorkshopMeta((typeof state !== "undefined" && state && state.session) ? state.session.name : ""),
+      measurements: {}, workshop_meta: makeEmptyWorkshopMeta(receiverName),
       fitting_notes: "", photos: [],
       discount_type: "Fixed", discount_value: 0, advance_paid: 0, payment_method: "UPI"
     };
@@ -2896,6 +2896,9 @@
   // INIT
   // ============================================================
   function init() {
+    if (window.location.search === "?") {
+      try { window.history.replaceState({}, "", window.location.pathname); } catch (e) {}
+    }
     $("header-boutique-name").textContent = CFG.BOUTIQUE_NAME;
     $("header-date").textContent = new Date().toLocaleDateString("en-IN", { weekday: "long", year: "numeric", month: "short", day: "numeric" });
     updateLoginModeBadge();

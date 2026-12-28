@@ -9,11 +9,11 @@
   --gold-dark: #8F6B11;
   --gold-soft: #FBF6E8;
   --gold-border: #E5CF93;
-  --bg: #FAF7F1;
+  --bg: #EFE4CE;
   --white: #FFFFFF;
   --text: #1E1516;
   --muted: #6C5B5D;
-  --border: #EAE0D2;
+  --border: #DFCFAF;
   --danger: #C51D1D;
   --danger-bg: #FEF2F2;
   --success: #146C43;
@@ -40,10 +40,12 @@
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  background-color: var(--bg);
+  background-color: #EFE4CE;
   background-image:
-    radial-gradient(circle at 14% 8%, rgba(200, 158, 50, 0.07) 0%, transparent 42%),
-    radial-gradient(circle at 92% 90%, rgba(126, 22, 30, 0.05) 0%, transparent 45%);
+    radial-gradient(circle at 12% 10%, rgba(226, 190, 91, 0.28) 0%, transparent 42%),
+    radial-gradient(circle at 88% 85%, rgba(126, 22, 30, 0.14) 0%, transparent 48%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='84' height='84' viewBox='0 0 84 84'%3E%3Cg fill='none' stroke='%23B88924' stroke-opacity='0.14' stroke-width='0.9'%3E%3Cpath d='M42 4 L80 42 L42 80 L4 42 Z'/%3E%3Cpath d='M42 15 L69 42 L42 69 L15 42 Z' stroke-opacity='0.10'/%3E%3Ccircle cx='42' cy='42' r='4.2' fill='%23C89E32' fill-opacity='0.12' stroke-opacity='0.18'/%3E%3Cpath d='M42 32 Q45 38 42 42 Q39 38 42 32 M42 52 Q45 46 42 42 Q39 46 42 52 M32 42 Q38 45 42 42 Q38 39 32 42 M52 42 Q46 45 42 42 Q46 39 52 42' stroke-opacity='0.15'/%3E%3Ccircle cx='0' cy='0' r='3' fill='%237E161E' fill-opacity='0.08' stroke='none'/%3E%3Ccircle cx='84' cy='0' r='3' fill='%237E161E' fill-opacity='0.08' stroke='none'/%3E%3Ccircle cx='0' cy='84' r='3' fill='%237E161E' fill-opacity='0.08' stroke='none'/%3E%3Ccircle cx='84' cy='84' r='3' fill='%237E161E' fill-opacity='0.08' stroke='none'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(155deg, #F5ECD9 0%, #EFE2C8 52%, #E9D7B7 100%);
   background-attachment: fixed;
   color: var(--text);
   min-height: 100vh;
@@ -102,13 +104,14 @@ body.scissor-cursor .pill-btn {
 
 .serif { font-family: 'Playfair Display', Georgia, serif; }
 
-/* Luxury Login Overlay */
+/* Luxury Royal Brocade Login Overlay */
 .login-screen {
   position: fixed; inset: 0;
-  background:
-    radial-gradient(circle at 20% 20%, rgba(226, 190, 91, 0.14) 0%, transparent 45%),
-    radial-gradient(circle at 80% 80%, rgba(169, 42, 49, 0.35) 0%, transparent 50%),
-    linear-gradient(145deg, #4B090E 0%, #741219 52%, #3D070B 100%);
+  background-color: #46090E;
+  background-image:
+    radial-gradient(circle at 50% 42%, rgba(232, 200, 104, 0.20) 0%, rgba(126, 22, 30, 0.08) 46%, rgba(30, 4, 7, 0.65) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23E8C868' stroke-opacity='0.14' stroke-width='0.9'%3E%3Cpath d='M48 6 L90 48 L48 90 L6 48 Z'/%3E%3Cpath d='M48 18 L78 48 L48 78 L18 48 Z' stroke-opacity='0.11'/%3E%3Ccircle cx='48' cy='48' r='12' stroke-opacity='0.12'/%3E%3Ccircle cx='48' cy='48' r='3.5' fill='%23E8C868' fill-opacity='0.18' stroke='none'/%3E%3Cpath d='M48 0 L48 14 M48 82 L48 96 M0 48 L14 48 M82 48 L96 48' stroke-opacity='0.12'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(145deg, #4B090E 0%, #741219 48%, #36060A 100%);
   display: flex; align-items: center; justify-content: center;
   z-index: 999; padding: 20px;
 }
@@ -228,7 +231,7 @@ body.scissor-cursor .pill-btn {
 
 /* Frosted Porcelain Sticky Topbar */
 .topbar {
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 251, 244, 0.92);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--gold-border);
@@ -572,7 +575,7 @@ tbody tr:hover td { background: #FFFDF7; }
 /* Kanban Board */
 .kanban-scroll { overflow-x: auto; padding-bottom: 12px; }
 .kanban-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); gap: 14px; }
-.kanban-col { background: #F4EDE2; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; min-height: 400px; }
+.kanban-col { background: rgba(255, 250, 240, 0.72); backdrop-filter: blur(4px); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; min-height: 400px; }
 .kanban-col-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-weight: 800; font-size: 13px; color: var(--red-dark); }
 .kanban-card {
   background: var(--white); border: 1px solid var(--border); border-left: 3.5px solid var(--gold);
