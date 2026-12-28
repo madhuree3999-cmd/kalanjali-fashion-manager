@@ -1,7 +1,7 @@
-# Kalanjali Fashion Designer Management App (v7.0 — Royal Atelier Edition)
+# Kalanjali Fashion Designer Management App (v8.0 — Master Workshop PDF & Editable Worker Ledger)
 
-## What's New in v7.0
-- **Refined Luxury Red & Gold Atelier UI:** Upgraded velvet crimson & champagne gold palette, subtle silk-ivory backdrop lighting, frosted glass topbar, smooth gold-sheen button sweeps, subtle view transitions, blurred modal overlays, custom champagne-gold scrollbars, and a refined golden tailor scissor cursor (`✂️`).
-- **Save & Print Master Slip (Order Taking):** Print a dedicated Master Workshop & Measurement Sheet right from the **New Order** screen (`🖨️ Save & Print Master Slip` or `👁️ Print Draft`) featuring fabric color swatches, every garment & add-on note, full Juvee measurements, custom workflow route, Tracking QR, and Master/QC sign-off lines.
-- **Inline Editable Add-on Price & Notes:** Adjust any selected add-on's price (`₹`) and type custom instructions for the master right inside **New Order**—plus add one-time custom add-ons on the spot without leaving the order screen.
-- **Zero Backend Migration Hassle:** 100% compatible with your existing v6 `Code.gs` and Google Sheet (`Kalanjali_DB`).
+## What's Fixed & New in v8.0
+- **Solved Piece-Rate Wage ₹0 Bug (Fuzzy Stage Matching + Live Wage Fallback):** Custom production board spellings such as `Stiching` (missing 't') now match Stitching wages automatically, and existing orders whose stored wage was `₹0` automatically resolve against your live Preset Piece-Rate Wage Chart (including partial product name matches like `Maggam / Bridal Blouse` → `Maggam Blouse`).
+- **Editable Manual Money Add / Advance System in Every Worker Profile:** Add extra money, manual work wages (e.g., Maggam / Karigar pieces), bonuses, or cash advances right inside any employee's profile (`Worker_Ledger` sheet), with full **Edit** and **Delete** support plus inline per-order piece wage editing.
+- **Simplified 4-Step New Order Drafting:** Clean numbered step bar (`1. Customer & Delivery` → `2. Products & Add-ons` → `3. Workshop Specs & Measurements` → `4. Bill & Master PDF`) keeping 100% of existing features with less clutter.
+- **Exact Physical `WORK SHOP` Master PDF Format:** 1-click **`📄 Save & Download Master PDF`** (and `📄 PDF` on Dashboard & Edit Order) generates a crisp A5 vector PDF matching Kalanjali's exact physical `WORK SHOP` slip (`No`, `Ord Rece By`, `Mas Name`, `Stitch By`, `Maggam Wor`, 4-column checkboxes, 6×3 measurement grid, and `FRONT NECK` / `BACK NECK` / `HANDS` drawing boxes) with zero customer prices shown.

@@ -120,6 +120,60 @@
     return ordered;
   }
 
+  // Fuzzy stage matchers (fixes custom stage spellings like 'Stiching' vs 'Stitching'!)
+  function isStitchStage(name) { return /st[iy]t?ch|tailor/i.test(String(name || "")); }
+  function isCutStage(name) { return /cut/i.test(String(name || "")); }
+  function isMaggamStage(name) { return /maggam|embroider|karigar|work/i.test(String(name || "")); }
+
+  // Smart product lookup (exact -> case-insensitive -> fuzzy word overlap)
+  function findProductForItem(itemName, category, products) {
+    const list = products || [];
+    const nm = String(itemName || "").trim().toLowerCase();
+    const cat = String(category || "").trim().toLowerCase();
+    if (!nm) return null;
+    let found = list.find((p) => String(p.name || "").trim().toLowerCase() === nm && (!cat || String(p.category || "").trim().toLowerCase() === cat));
+    if (found) return found;
+    found = list.find((p) => String(p.name || "").trim().toLowerCase() === nm);
+    if (found) return found;
+    // Partial/token match (e.g. "Maggam / Bridal Blouse" <-> "Maggam Blouse")
+    const cleanTokens = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter((w) => w.length > 2);
+    const targetTokens = cleanTokens(nm);
+    let best = null, bestScore = 0;
+    list.forEach((p) => {
+      const pTokens = cleanTokens(p.name);
+      const overlap = pTokens.filter((t) => targetTokens.includes(t)).length;
+      if (overlap >= 2 || (overlap === 1 && pTokens.length === 1)) {
+        const score = overlap / Math.max(1, pTokens.length);
+        if (score > bestScore) { bestScore = score; best = p; }
+      }
+    });
+    return best;
+  }
+
+  // Computes effective cutting & stitching piece wages for an order (auto-falls back to current Product Wage Chart if stored value is 0!)
+  function resolveOrderWages(order, products) {
+    const storedCut = Number(order && order.cutting_wage_total) || 0;
+    const storedStitch = Number(order && order.stitching_wage_total) || 0;
+    let calcCut = 0, calcStitch = 0;
+    const items = (order && Array.isArray(order.items) && order.items.length)
+      ? order.items
+      : [{ product_name: (order && order.garment_title) || "", category: (order && order.garment_type) || "", qty: 1 }];
+
+    items.forEach((it) => {
+      const qty = Math.max(1, Number(it.qty) || 1);
+      const pMatch = findProductForItem(it.product_name, it.category || (order && order.garment_type), products);
+      const cW = Number(it.cutting_wage) > 0 ? Number(it.cutting_wage) : (pMatch ? Number(pMatch.cutting_wage || 0) : 0);
+      const sW = Number(it.stitching_wage) > 0 ? Number(it.stitching_wage) : (pMatch ? Number(pMatch.stitching_wage || 0) : 0);
+      calcCut += cW * qty;
+      calcStitch += sW * qty;
+    });
+
+    return {
+      cutting: order && order.wage_override_cut !== undefined && order.wage_override_cut !== "" ? Number(order.wage_override_cut) : (storedCut > 0 ? storedCut : calcCut),
+      stitching: order && order.wage_override_stitch !== undefined && order.wage_override_stitch !== "" ? Number(order.wage_override_stitch) : (storedStitch > 0 ? storedStitch : calcStitch)
+    };
+  }
+
   function callJsonp(baseUrl, paramsObj, timeoutMs = 15000) {
     return new Promise((resolve, reject) => {
       const cbName = "__kal_cb_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
@@ -256,6 +310,7 @@
         { id: "PAY-1", order_id: "KAL-1001", amount: 200, method: "UPI", note: "Advance", paid_at: todayPlus(-1) },
         { id: "PAY-2", order_id: "KAL-1002", amount: 1000, method: "Cash", note: "Advance", paid_at: todayPlus(-1) }
       ],
+      worker_adjustments: [],
       expenses: [{ id: "EXP-1", date: todayPlus(-2), category: "Materials", description: "Silk lining rolls & zari threads", amount: 850 }],
       attendance: [
         { id: "ATT-1", employee_id: "STF-3", employee_name: "Master Ramesh", date: todayPlus(-2), check_in: "10:00", check_out: "18:00", lunch_mins: 60, gross_hours: 8, net_hours: 7, hourly_rate: 120, wage_earned: 840, status: "completed", note: "Full shift" },
@@ -293,6 +348,7 @@
     if (!db.payments) db.payments = [];
     if (!db.expenses) db.expenses = [];
     if (!db.attendance) db.attendance = [];
+    if (!db.worker_adjustments) db.worker_adjustments = [];
 
     db.staff.forEach((s) => {
       if (!s.access_level) s.access_level = normalizeAccessLevel(s.role);
@@ -324,7 +380,16 @@
         o.stage_assignments = {};
         if (o.cutting_master) o.stage_assignments.Cutting = o.cutting_master;
         if (o.stitching_master) o.stage_assignments.Stitching = o.stitching_master;
+      } else {
+        // Auto-sync fuzzy stage names like 'Stiching' into stitching_master & 'Cuting' into cutting_master
+        Object.keys(o.stage_assignments).forEach((stKey) => {
+          const empName = o.stage_assignments[stKey];
+          if (!empName) return;
+          if (!o.stitching_master && isStitchStage(stKey)) o.stitching_master = empName;
+          if (!o.cutting_master && isCutStage(stKey)) o.cutting_master = empName;
+        });
       }
+      if (!o.workshop_meta || typeof o.workshop_meta !== "object") o.workshop_meta = {};
       if (!Array.isArray(o.workflow_stages) || !o.workflow_stages.length) o.workflow_stages = ["Placed", "Cutting", "Stitching", "Ready", "Delivered"];
       o.workflow_stages = normalizeWorkflowStages(o.workflow_stages, db.workflow_stages);
       if (o.cutting_wage_total === undefined) o.cutting_wage_total = (o.items || []).reduce((s, it) => s + (Number(it.cutting_wage) || 0) * (Number(it.qty) || 1), 0);
@@ -345,6 +410,7 @@
       if (a.status === "checkout_pending") a.status = "pending_review";
       if (a.status === "checkin_pending") a.status = "checked_in";
     });
+    db.worker_adjustments.forEach((w) => { w.amount = Number(w.amount || 0); w.type = w.type === "deduct" ? "deduct" : "add"; });
     return db;
   }
 
@@ -385,7 +451,7 @@
 
   window.KalanjaliAPI = {
     getApiUrl, setApiUrl, sanitizeApiUrl, validateUrlFormat, isCloudMode, compressImage, computePaymentStatus,
-    normalizeAccessLevel, inferPayType, normalizeWorkflowStages, daysInMonth, formatTime12, nowTimeHHMM, calculateShiftHours,
+    normalizeAccessLevel, inferPayType, normalizeWorkflowStages, daysInMonth, formatTime12, nowTimeHHMM, calculateShiftHours, isStitchStage, isCutStage, isMaggamStage, resolveOrderWages,
     getQueuedCount() { return loadQueue().length; }, flushRetryQueue, onSyncChange(fn) { syncListener = fn; }, getCachedData() { return loadCachedDB(); },
     resetDemoData() { const seed = createSeedData(); localStorage.setItem(LOCAL_KEY, JSON.stringify(seed)); return seed; },
 
@@ -445,7 +511,7 @@
       }
       const db = loadCachedDB();
       if (session && session.access_level === "employee") {
-        return { ...db, payments: [], expenses: [], orders: db.orders.map((o) => ({ ...o, total_amount: 0, advance_paid: 0, balance_due: 0 })) };
+        return { ...db, payments: [], expenses: [], worker_adjustments: (db.worker_adjustments || []).filter((w) => w.employee_id === session.id || w.employee_name === session.name), orders: db.orders.map((o) => ({ ...o, total_amount: 0, advance_paid: 0, balance_due: 0 })) };
       }
       return db;
     },
@@ -538,8 +604,8 @@
       if (!o.stage_assignments) o.stage_assignments = {};
       if (stage && assigned_employee !== undefined) {
         o.stage_assignments[stage] = assigned_employee;
-        if (stage === "Cutting") o.cutting_master = assigned_employee;
-        if (stage === "Stitching") o.stitching_master = assigned_employee;
+        if (isCutStage(stage)) o.cutting_master = assigned_employee;
+        if (isStitchStage(stage)) o.stitching_master = assigned_employee;
       }
       if (cutting_master !== undefined) { o.cutting_master = cutting_master; o.stage_assignments.Cutting = cutting_master; }
       if (stitching_master !== undefined) { o.stitching_master = stitching_master; o.stage_assignments.Stitching = stitching_master; }
@@ -740,6 +806,38 @@
     },
     deleteExpenseOptimistic(db, id, session, onCloudError) {
       db.expenses = db.expenses.filter((x) => x.id !== id); saveCachedDB(db); sendOrQueue("deleteExpense", { id }, session, onCloudError);
+    },
+    saveWorkerAdjustmentOptimistic(db, adj, session, onCloudError) {
+      if (!db.worker_adjustments) db.worker_adjustments = [];
+      const item = {
+        id: adj.id || ("WAD-" + Date.now()),
+        employee_id: adj.employee_id || "",
+        employee_name: adj.employee_name || "",
+        date: adj.date || new Date().toISOString().split("T")[0],
+        type: adj.type === "deduct" ? "deduct" : "add",
+        amount: Math.max(0, Number(adj.amount) || 0),
+        note: String(adj.note || "").trim()
+      };
+      const idx = db.worker_adjustments.findIndex((x) => x.id === item.id);
+      if (idx > -1) db.worker_adjustments[idx] = item;
+      else db.worker_adjustments.unshift(item);
+      saveCachedDB(db);
+      sendOrQueue("saveWorkerAdjustment", item, session, onCloudError);
+      return item;
+    },
+    deleteWorkerAdjustmentOptimistic(db, id, session, onCloudError) {
+      db.worker_adjustments = (db.worker_adjustments || []).filter((x) => x.id !== id);
+      saveCachedDB(db);
+      sendOrQueue("deleteWorkerAdjustment", { id }, session, onCloudError);
+    },
+    updateOrderPieceWageOptimistic(db, { order_id, cutting_wage_total, stitching_wage_total }, session, onCloudError) {
+      const o = db.orders.find((x) => x.id === order_id);
+      if (!o) return null;
+      if (cutting_wage_total !== undefined) { o.cutting_wage_total = Number(cutting_wage_total) || 0; o.wage_override_cut = o.cutting_wage_total; }
+      if (stitching_wage_total !== undefined) { o.stitching_wage_total = Number(stitching_wage_total) || 0; o.wage_override_stitch = o.stitching_wage_total; }
+      saveCachedDB(db);
+      sendOrQueue("updateOrderWages", { order_id, cutting_wage_total: o.cutting_wage_total, stitching_wage_total: o.stitching_wage_total }, session, onCloudError);
+      return o;
     }
   };
 })();

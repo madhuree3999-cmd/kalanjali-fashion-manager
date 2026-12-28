@@ -639,3 +639,64 @@ tbody tr:hover td { background: #FFFDF7; }
   .menu-toggle { display: inline-block; }
   .grid-3, .grid-4, .addon-edit-row, .custom-addon-bar { grid-template-columns: repeat(1, minmax(0, 1fr)); }
 }
+
+
+/* =========================================================
+   v8.0 SIMPLIFIED STEPPER, WORKSHOP CHECKLIST & MASTER SLIP
+   ========================================================= */
+.order-step-nav {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  background: linear-gradient(90deg, #FFFFFF 0%, #FBF6E8 100%);
+  border: 1px solid var(--gold-border); border-radius: 12px;
+  padding: 10px 14px; margin-bottom: 14px; box-shadow: var(--shadow-sm);
+}
+.step-tag {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--white); border: 1px solid var(--gold-border);
+  font-size: 12px; font-weight: 700; color: var(--red-dark);
+  text-decoration: none; transition: all 0.14s ease;
+}
+.step-tag:hover { background: var(--gold-soft); border-color: var(--gold); transform: translateY(-1px); }
+.step-num {
+  width: 20px; height: 20px; border-radius: 50%;
+  background: var(--red); color: #F8DF8B; font-size: 11px; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.ws-check-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin: 8px 0 10px;
+}
+.ws-chk-item {
+  display: flex; align-items: center; gap: 7px; padding: 6px 9px;
+  border-radius: 8px; border: 1px solid var(--border); background: var(--white);
+  font-size: 12px; font-weight: 600; color: var(--text); user-select: none;
+}
+.ws-chk-item:hover { border-color: var(--gold); background: var(--gold-soft); }
+.ws-chk-item input { width: 15px; height: 15px; accent-color: var(--red); }
+
+.adj-badge-add { background: var(--success-bg); color: var(--success); border: 1px solid #A7F3D0; }
+.adj-badge-deduct { background: var(--danger-bg); color: var(--danger); border: 1px solid #FECACA; }
+
+/* Exact Physical WORK SHOP Print Sheet Layout (Matching image_7053b3.jpg) */
+.ws-print-sheet {
+  border: 2px solid #222; border-radius: 10px; padding: 14px 16px;
+  max-width: 720px; margin: 0 auto; font-family: 'Inter', Arial, sans-serif; color: #111; background: #FFF;
+}
+.ws-print-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.ws-print-no { font-size: 16px; font-weight: 800; color: #B91C1C; }
+.ws-print-title { font-size: 19px; font-weight: 800; letter-spacing: 1px; color: #111; }
+.ws-print-line-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; font-size: 13px; margin-bottom: 7px; }
+.ws-dotted { border-bottom: 1.5px dotted #444; padding: 0 6px; font-weight: 700; display: inline-block; min-width: 140px; }
+.ws-print-opt-table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
+.ws-print-opt-table td { border: none; padding: 4px 6px; vertical-align: middle; }
+.ws-box-sq { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 15px; border: 1.5px solid #222; font-size: 11px; font-weight: 800; margin-left: 4px; vertical-align: middle; }
+.ws-print-meas-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12.5px; }
+.ws-print-meas-table td { border-top: 1.5px solid #333; border-bottom: 1.5px solid #333; padding: 6px 8px; width: 33.33%; }
+.ws-print-sketch-grid { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1.5px solid #333; margin-top: 4px; }
+.ws-print-sketch-col { min-height: 125px; padding: 8px 10px; border-right: 1.5px solid #333; font-size: 12px; }
+.ws-print-sketch-col:last-child { border-right: none; }
+.ws-print-sketch-head { text-align: center; font-weight: 800; font-size: 12px; letter-spacing: 0.5px; margin-bottom: 6px; }
+
+@media (max-width: 860px) {
+  .ws-check-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -27,13 +27,27 @@
     return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
   }
 
+  function makeEmptyWorkshopMeta(receiverName = "") {
+    return {
+      ord_rece_by: receiverName || "",
+      saree_in_take: false, saree_colour: "",
+      masur_blouse: false, masur_colour: "",
+      piping_self: false, other: "",
+      front_open: false, back_open: false, side_zip: false, cup_size: false, dori: false, model: "",
+      short: false, elbow: false, middle: false, three_four: false, full: false,
+      frills_34: false, small_puff: false, bahubali_puff: false, whatsapp: false, photo: false,
+      front_neck_note: "", back_neck_note: "", hands_note: ""
+    };
+  }
+
   function makeFreshDraft() {
     return {
       customer: null, phone: "", name: "", address: "", style_notes: "",
       schedule: "custom", order_date: todayStr(0), delivery_date: todayStr(5), due_time: "", delivery_charge: 0,
       category: "Blouse", product_name: "4 Dot Blouse", qty: 1, rate: 600, fabric_color: "#8B1E24",
-      selected_addons: [], item_notes: "", addons_minimized: false, cart_items: [],
-      measurements: {}, fitting_notes: "", photos: [],
+      selected_addons: [], item_notes: "", addons_minimized: false, ws_opts_open: false, cart_items: [],
+      measurements: {}, workshop_meta: makeEmptyWorkshopMeta((typeof state !== "undefined" && state && state.session) ? state.session.name : ""),
+      fitting_notes: "", photos: [],
       discount_type: "Fixed", discount_value: 0, advance_paid: 0, payment_method: "UPI"
     };
   }
@@ -55,7 +69,7 @@
     data: {
       workflow_stages: JSON.parse(JSON.stringify(CFG.DEFAULT_WORKFLOW_STAGES)),
       customers: [], measurements: [], orders: [],
-      alterations: [], payments: [], staff: [], expenses: [], attendance: [],
+      alterations: [], payments: [], staff: [], expenses: [], attendance: [], worker_adjustments: [],
       categories: [...CFG.DEFAULT_CATEGORIES],
       products: JSON.parse(JSON.stringify(CFG.DEFAULT_PRODUCTS)),
       addons: JSON.parse(JSON.stringify(CFG.DEFAULT_ADDONS))
@@ -818,8 +832,29 @@
   // ============================================================
   // EMPLOYEE STATS & MONTHLY FINANCES (HOURLY + MONTHLY PRO-RATA + PIECE-RATE!)
   // ============================================================
+  function didEmpCut(o, empName) {
+    if (!o || !empName) return false;
+    if (o.cutting_master === empName) return true;
+    return Object.entries(o.stage_assignments || {}).some(([st, who]) => who === empName && API.isCutStage(st));
+  }
+
+  function didEmpStitch(o, empName) {
+    if (!o || !empName) return false;
+    if (o.stitching_master === empName) return true;
+    return Object.entries(o.stage_assignments || {}).some(([st, who]) => who === empName && API.isStitchStage(st));
+  }
+
+  function getOrderPieceWageForEmp(o, empName) {
+    const wages = API.resolveOrderWages(o, state.data.products || []);
+    let total = 0;
+    if (didEmpCut(o, empName)) total += wages.cutting;
+    if (didEmpStitch(o, empName)) total += wages.stitching;
+    return total;
+  }
+
   function getEmployeeStats(emp, monthKey = null) {
     const orders = state.data.orders || [];
+    const products = state.data.products || [];
     const targetMonth = monthKey || currentMonthKey();
     const totalDaysInMonth = API.daysInMonth(targetMonth);
     const today = todayStr(0);
@@ -828,35 +863,44 @@
       (a) => (a.employee_id === emp.id || a.employee_name === emp.name) && (!monthKey || String(a.date || "").startsWith(monthKey))
     );
 
+    const empAdjustments = (state.data.worker_adjustments || []).filter(
+      (w) => (w.employee_id === emp.id || w.employee_name === emp.name) && (!monthKey || String(w.date || "").startsWith(monthKey))
+    );
+    const manualAdded = empAdjustments.filter((w) => w.type !== "deduct").reduce((s, w) => s + (Number(w.amount) || 0), 0);
+    const manualDeducted = empAdjustments.filter((w) => w.type === "deduct").reduce((s, w) => s + (Number(w.amount) || 0), 0);
+    const netManual = manualAdded - manualDeducted;
+
     const matchMonth = (o) => !monthKey || String(o.order_date || o.created_at || "").startsWith(monthKey);
     const assignedOrders = orders.filter((o) => {
       if (!matchMonth(o)) return false;
       if (o.cutting_master === emp.name || o.stitching_master === emp.name) return true;
       return o.stage_assignments && Object.values(o.stage_assignments).includes(emp.name);
     });
-    const cutJobs = orders.filter((o) => o.cutting_master === emp.name && matchMonth(o));
-    const stitchJobs = orders.filter((o) => o.stitching_master === emp.name && matchMonth(o));
-    const cutPieceWage = cutJobs.reduce((s, o) => s + (Number(o.cutting_wage_total) || 0), 0);
-    const stitchPieceWage = stitchJobs.reduce((s, o) => s + (Number(o.stitching_wage_total) || 0), 0);
+
+    // Fuzzy matching catches 'Stiching', 'Stitching', 'Cutting', etc.!
+    const cutJobs = orders.filter((o) => matchMonth(o) && didEmpCut(o, emp.name));
+    const stitchJobs = orders.filter((o) => matchMonth(o) && didEmpStitch(o, emp.name));
+    const cutPieceWage = cutJobs.reduce((s, o) => s + API.resolveOrderWages(o, products).cutting, 0);
+    const stitchPieceWage = stitchJobs.reduce((s, o) => s + API.resolveOrderWages(o, products).stitching, 0);
 
     // 1. MONTHLY SALARY PRO-RATA CALCULATION
     if (emp.pay_type === "monthly") {
       const presentDates = new Set(empAtt.filter((a) => a.status === "present" || a.status === "completed").map((a) => a.date));
       const daysPresent = presentDates.size;
-      // Elapsed days in month (or full month if past month) for clear absent count
       let daysElapsed = totalDaysInMonth;
       if (targetMonth === currentMonthKey()) daysElapsed = Math.min(totalDaysInMonth, Number(today.split("-")[2]));
       else if (targetMonth > currentMonthKey()) daysElapsed = 0;
       const daysAbsentSoFar = Math.max(0, daysElapsed - daysPresent);
-      const daysAbsentFullMonth = Math.max(0, totalDaysInMonth - daysPresent);
       const dailyRate = totalDaysInMonth > 0 ? (Number(emp.monthly_salary || 0) / totalDaysInMonth) : 0;
-      const monthlyEarned = Math.round(dailyRate * daysPresent);
+      const baseEarned = Math.round(dailyRate * daysPresent);
 
       return {
-        payType: "monthly", attendance: empAtt, presentDates,
-        totalDaysInMonth, daysElapsed, daysPresent, daysAbsent: daysAbsentSoFar, daysAbsentFullMonth,
+        payType: "monthly", attendance: empAtt, presentDates, adjustments: empAdjustments,
+        manualAdded, manualDeducted, netManual, baseEarned,
+        totalDaysInMonth, daysElapsed, daysPresent, daysAbsent: daysAbsentSoFar,
         dailyRate: +dailyRate.toFixed(2), totalHours: 0, pendingSlots: 0,
-        cutJobs, stitchJobs, assignedOrders, cutPieceWage, stitchPieceWage, totalEarned: monthlyEarned
+        cutJobs, stitchJobs, assignedOrders, cutPieceWage, stitchPieceWage,
+        totalEarned: baseEarned + netManual
       };
     }
 
@@ -870,27 +914,33 @@
       if (targetMonth === currentMonthKey()) daysElapsed = Math.min(totalDaysInMonth, Number(today.split("-")[2]));
       else if (targetMonth > currentMonthKey()) daysElapsed = 0;
       const totalHours = +completedAtt.reduce((s, a) => s + (Number(a.net_hours) || 0), 0).toFixed(2);
-      const hourlyEarned = completedAtt.reduce((s, a) => s + (Number(a.wage_earned) || 0), 0);
+      const baseEarned = completedAtt.reduce((s, a) => s + (Number(a.wage_earned) || 0), 0);
 
       return {
-        payType: "hourly", attendance: empAtt, presentDates,
-        totalDaysInMonth, daysElapsed, daysPresent, daysAbsent: Math.max(0, daysElapsed - daysPresent), daysAbsentFullMonth: Math.max(0, totalDaysInMonth - daysPresent),
+        payType: "hourly", attendance: empAtt, presentDates, adjustments: empAdjustments,
+        manualAdded, manualDeducted, netManual, baseEarned,
+        totalDaysInMonth, daysElapsed, daysPresent, daysAbsent: Math.max(0, daysElapsed - daysPresent),
         dailyRate: 0, totalHours, pendingSlots,
-        cutJobs, stitchJobs, assignedOrders, cutPieceWage, stitchPieceWage, totalEarned: hourlyEarned
+        cutJobs, stitchJobs, assignedOrders, cutPieceWage, stitchPieceWage,
+        totalEarned: baseEarned + netManual
       };
     }
 
     // 3. PIECE-RATE (TAILORS / KARIGARS)
+    const baseEarned = cutPieceWage + stitchPieceWage;
     return {
-      payType: "piece_rate", attendance: empAtt, presentDates: new Set(),
-      totalDaysInMonth, daysElapsed: 0, daysPresent: 0, daysAbsent: 0, daysAbsentFullMonth: 0,
+      payType: "piece_rate", attendance: empAtt, presentDates: new Set(), adjustments: empAdjustments,
+      manualAdded, manualDeducted, netManual, baseEarned,
+      totalDaysInMonth, daysElapsed: 0, daysPresent: 0, daysAbsent: 0,
       dailyRate: 0, totalHours: 0, pendingSlots: 0,
-      cutJobs, stitchJobs, assignedOrders, cutPieceWage, stitchPieceWage, totalEarned: cutPieceWage + stitchPieceWage
+      cutJobs, stitchJobs, assignedOrders, cutPieceWage, stitchPieceWage,
+      totalEarned: baseEarned + netManual
     };
   }
 
   function computeMonthlyFinances() {
-    const orders = state.data.orders || [], payments = state.data.payments || [], expenses = state.data.expenses || [], attendance = state.data.attendance || [], staff = state.data.staff || [];
+    const orders = state.data.orders || [], payments = state.data.payments || [], expenses = state.data.expenses || [];
+    const attendance = state.data.attendance || [], staff = state.data.staff || [], adjustments = state.data.worker_adjustments || [];
     const map = {};
     const touch = (ym) => {
       if (!ym || ym.length < 7) return null;
@@ -900,31 +950,26 @@
     };
     touch(currentMonthKey());
 
-    const getStaffPayType = (name) => { const s = staff.find((x) => x.name === name); return s ? s.pay_type : "piece_rate"; };
-
     orders.forEach((o) => {
       const m = touch(o.order_date || o.created_at);
       if (!m) return;
       m.ordersCount += 1; m.billed += Number(o.total_amount) || 0; m.pending += Number(o.balance_due) || 0;
-      if (o.cutting_master && getStaffPayType(o.cutting_master) === "piece_rate") m.wages += Number(o.cutting_wage_total) || 0;
-      if (o.stitching_master && getStaffPayType(o.stitching_master) === "piece_rate") m.wages += Number(o.stitching_wage_total) || 0;
     });
-
-    // Touch months from attendance, payments, expenses
-    attendance.forEach((a) => {
-      const m = touch(a.date);
-      if (m && a.status === "completed" && Number(a.wage_earned) > 0) m.wages += Number(a.wage_earned);
-    });
+    attendance.forEach((a) => touch(a.date));
+    adjustments.forEach((w) => touch(w.date));
     payments.forEach((p) => { const m = touch(p.paid_at); if (m) m.collected += Number(p.amount) || 0; });
     expenses.forEach((ex) => { const m = touch(ex.date); if (m) m.expenses += Number(ex.amount) || 0; });
 
-    // Add Monthly Salaried staff pro-rata payroll to each month in the report!
-    const monthlyStaff = staff.filter((s) => s.pay_type === "monthly" && Number(s.monthly_salary) > 0);
+    // Compute exact total payroll per month across ALL staff (Hourly + Monthly Pro-Rata + Piece-Rate + Manual Money Additions)
     Object.values(map).forEach((m) => {
-      monthlyStaff.forEach((emp) => {
+      let monthPayroll = 0;
+      staff.forEach((emp) => {
+        if (emp.access_level === "owner") return;
         const st = getEmployeeStats(emp, m.month);
-        m.wages += st.totalEarned;
+        // Count base wages + manual money added as payroll cost (advances are cash prepayments of earned wages)
+        monthPayroll += (st.baseEarned + st.manualAdded);
       });
+      m.wages = Math.round(monthPayroll);
       m.netProfit = m.collected - m.wages - m.expenses;
     });
 
@@ -1127,7 +1172,7 @@
                       <div style="display:flex; gap:5px; flex-wrap:wrap;">
                         <button class="btn btn-gold btn-xs" data-copy-track="${esc(o.id)}">🔗 Track</button>
                         <button class="btn btn-outline btn-xs" data-edit-order="${esc(o.id)}" title="Edit">✏️</button>
-                        <button class="btn btn-outline btn-xs" data-print-slip="${esc(o.id)}" title="Tailor Slip">🖨️</button>
+                        <button class="btn btn-outline btn-xs" data-pdf-slip="${esc(o.id)}" title="Download WORK SHOP Master PDF">📄 PDF</button><button class="btn btn-outline btn-xs" data-print-slip="${esc(o.id)}" title="Print Master Slip">🖨️</button>
                         ${isStaffDesk() ? `<button class="btn btn-outline btn-xs" data-print-inv="${esc(o.id)}" title="Invoice">🧾</button><a class="btn btn-wa btn-xs" target="_blank" rel="noopener" href="${buildWhatsAppLink(o.customer_phone, o.stage === "Ready" ? orderReadyMessage(o) : orderBillMessage(o))}">💬</a>` : ""}
                       </div>
                     </td>
@@ -1150,6 +1195,7 @@
     el.querySelectorAll("[data-collect-pay]").forEach((b) => b.addEventListener("click", () => openSettleModal(b.getAttribute("data-collect-pay"), null)));
     el.querySelectorAll("[data-edit-order]").forEach((b) => b.addEventListener("click", () => openOrderEditor(b.getAttribute("data-edit-order"))));
     el.querySelectorAll("[data-copy-track]").forEach((b) => b.addEventListener("click", () => copyTrackingLink(b.getAttribute("data-copy-track"))));
+    el.querySelectorAll("[data-pdf-slip]").forEach((b) => b.addEventListener("click", () => downloadOrderMasterPDF(b.getAttribute("data-pdf-slip"))));
     el.querySelectorAll("[data-print-slip]").forEach((b) => b.addEventListener("click", () => printJobSlip(b.getAttribute("data-print-slip"))));
     el.querySelectorAll("[data-print-inv]").forEach((b) => b.addEventListener("click", () => printCustomerInvoice(b.getAttribute("data-print-inv"))));
   }
@@ -1171,6 +1217,10 @@
 
   function renderQuickOrder(el) {
     const d = state.draft;
+    if (!d.workshop_meta) d.workshop_meta = makeEmptyWorkshopMeta(state.session ? state.session.name : "");
+    if (!d.workshop_meta.ord_rece_by && state.session) d.workshop_meta.ord_rece_by = state.session.name;
+    const wm = d.workshop_meta;
+
     const categories = state.data.categories || CFG.DEFAULT_CATEGORIES;
     const allProducts = state.data.products || [];
     const catProducts = allProducts.filter((p) => p.category === d.category);
@@ -1183,45 +1233,91 @@
     const sameDayCount = (state.data.orders || []).filter((o) => o.delivery_date === d.delivery_date && o.stage !== "Delivered").length;
     const pastMeas = d.customer ? (state.data.measurements || []).filter((m) => m.customer_id === d.customer.id) : [];
 
+    const wsCheckItems = [
+      { key: "saree_in_take", label: "Saree in Take: Yes" },
+      { key: "front_open", label: "Front Open" },
+      { key: "short", label: "Short Sleeve" },
+      { key: "frills_34", label: "3-4 Frills" },
+      { key: "masur_blouse", label: "Masur Blouse: Yes" },
+      { key: "back_open", label: "Back Open" },
+      { key: "elbow", label: "Elbow Sleeve" },
+      { key: "small_puff", label: "Small Puff" },
+      { key: "piping_self", label: "Piping Self" },
+      { key: "side_zip", label: "Side Zip" },
+      { key: "middle", label: "Middle Sleeve" },
+      { key: "bahubali_puff", label: "Bahubali Puff" },
+      { key: "dori", label: "Dori" },
+      { key: "cup_size", label: "Cup Size (Padded)" },
+      { key: "three_four", label: "3/4 Sleeve" },
+      { key: "whatsapp", label: "Whatsap Ref" },
+      { key: "full", label: "Full Sleeve" },
+      { key: "photo", label: "Photo Ref" }
+    ];
+    const checkedWsCount = wsCheckItems.filter((x) => wm[x.key]).length;
+
     el.innerHTML = `
+      <!-- Clear 4-Step Quick Navigation Bar -->
+      <div class="order-step-nav">
+        <a href="#sec-step1" class="step-tag"><span class="step-num">1</span> Customer & Delivery</a>
+        <span style="color:var(--gold);">→</span>
+        <a href="#sec-step2" class="step-tag"><span class="step-num">2</span> Products & Add-ons</a>
+        <span style="color:var(--gold);">→</span>
+        <a href="#sec-step3" class="step-tag"><span class="step-num">3</span> Workshop Specs & Measurements</a>
+        <span style="color:var(--gold);">→</span>
+        <span class="step-tag" style="background:var(--gold-soft);"><span class="step-num">4</span> Bill & Master PDF</span>
+        <span style="margin-left:auto; font-size:12px; color:var(--muted);">Drafting Order: <strong style="color:var(--red-dark);">${esc(previewOrderCode)}</strong></span>
+      </div>
+
       <div class="order-workspace">
         <div>
-          <div class="card">
-            <div class="section-head crimson"><span>👤 Customer Lookup & Combined Order</span><span>Order No: <strong>${esc(previewOrderCode)}</strong></span></div>
+          <!-- STEP 1: CUSTOMER & DELIVERY SCHEDULE (Unified for High Clarity!) -->
+          <div id="sec-step1" class="card">
+            <div class="section-head crimson">
+              <span>① Customer Details & Delivery Date</span>
+              <span style="font-size:12px;">Order No: <strong>${esc(previewOrderCode)}</strong></span>
+            </div>
             <div class="grid-3">
-              <div class="field"><label>Mobile Number (10 digits) *</label><input id="q-phone" type="tel" maxlength="14" placeholder="Type phone to recall..." value="${esc(d.phone)}" /></div>
+              <div class="field"><label>Mobile Number (10 digits) *</label><input id="q-phone" type="tel" maxlength="14" placeholder="Type phone to auto-recall..." value="${esc(d.phone)}" /></div>
               <div class="field"><label>Customer Name *</label><input id="q-name" type="text" placeholder="Full Name" value="${esc(d.name)}" /></div>
               <div class="field"><label>Address / Area</label><input id="q-address" type="text" placeholder="e.g. Hanamkonda / Mancherial" value="${esc(d.address)}" /></div>
             </div>
-            ${d.customer ? `<div style="display:flex; align-items:center; justify-content:space-between; background:var(--gold-soft); border:1px solid var(--gold-border); border-radius:8px; padding:7px 12px; font-size:12.5px; color:var(--red-dark); font-weight:600;"><span>✓ Existing Customer: ${esc(d.customer.name)} (${(state.data.orders || []).filter((o) => o.customer_id === d.customer.id).length} Past Orders)</span><button type="button" id="q-clear-cust" class="btn btn-outline btn-xs">Clear</button></div>` : ""}
-          </div>
+            ${d.customer ? `<div style="display:flex; align-items:center; justify-content:space-between; background:var(--gold-soft); border:1px solid var(--gold-border); border-radius:8px; padding:7px 12px; font-size:12.5px; color:var(--red-dark); font-weight:600; margin-bottom:10px;"><span>✓ Existing Customer Recalled: ${esc(d.customer.name)} (${(state.data.orders || []).filter((o) => o.customer_id === d.customer.id).length} Past Orders)</span><button type="button" id="q-clear-cust" class="btn btn-outline btn-xs">Clear</button></div>` : ""}
 
-          <div class="card">
-            <div class="section-head"><span>📅 Order Schedule & Custom Delivery Date</span></div>
-            <div class="grid-4">
-              <div class="field"><label>Delivery Schedule</label><select id="q-schedule">${CFG.DELIVERY_SCHEDULES.map((s) => `<option value="${esc(s.id)}" ${d.schedule === s.id ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></div>
-              <div class="field"><label>Order Date</label><input id="q-order-date" type="date" value="${esc(d.order_date)}" /></div>
-              <div class="field"><label>Custom Delivery Date *</label><input id="q-due-date" type="date" value="${esc(d.delivery_date)}" /></div>
-              <div class="field"><label>Due Time (Optional)</label><input id="q-due-time" type="time" value="${esc(d.due_time)}" /></div>
+            <div style="border-top:1px dashed var(--gold-border); margin-top:8px; padding-top:10px;">
+              <div class="grid-4">
+                <div class="field"><label>Order Date</label><input id="q-order-date" type="date" value="${esc(d.order_date)}" /></div>
+                <div class="field"><label>Custom Delivery Date *</label><input id="q-due-date" type="date" value="${esc(d.delivery_date)}" /></div>
+                <div class="field"><label>Due Time (Optional)</label><input id="q-due-time" type="time" value="${esc(d.due_time)}" /></div>
+                <div class="field"><label>Order Received By (Slip)</label><input id="q-ws-receby" type="text" value="${esc(wm.ord_rece_by)}" placeholder="e.g. Madhuri / Saritha" /></div>
+              </div>
+              <div class="grid-2">
+                <div class="field" style="margin-bottom:0;"><label>Delivery Schedule Preset</label><select id="q-schedule">${CFG.DELIVERY_SCHEDULES.map((s) => `<option value="${esc(s.id)}" ${d.schedule === s.id ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></div>
+                <div class="field" style="margin-bottom:0;"><label>Express / Delivery Charge (₹)</label><input id="q-deliv-charge" type="number" min="0" value="${esc(d.delivery_charge)}" /></div>
+              </div>
+              ${sameDayCount > 0 ? `<div class="warn-banner" style="${sameDayCount >= CFG.DAILY_CAPACITY_LIMIT ? "background:var(--danger-bg); border-color:#FECACA; color:var(--danger);" : ""}">📌 Shop Load on <strong>${esc(d.delivery_date)}</strong>: ${sameDayCount} active order(s) already due on this date.</div>` : ""}
             </div>
-            <div class="grid-3"><div class="field"><label>Express / Delivery Charge (₹)</label><input id="q-deliv-charge" type="number" min="0" value="${esc(d.delivery_charge)}" /></div></div>
-            ${sameDayCount > 0 ? `<div class="warn-banner" style="${sameDayCount >= CFG.DAILY_CAPACITY_LIMIT ? "background:var(--danger-bg); border-color:#FECACA; color:var(--danger);" : ""}">📌 Shop Load on <strong>${esc(d.delivery_date)}</strong>: ${sameDayCount} active order(s) due on this date.</div>` : ""}
           </div>
 
-          <div class="card">
-            <div class="section-head"><span>👗 Add Products (Fixed Rate + Custom Production Boards)</span><span style="font-size:12px;">${d.cart_items.length} item(s) stacked</span></div>
+          <!-- STEP 2: PRODUCTS & EDITABLE ADD-ONS -->
+          <div id="sec-step2" class="card">
+            <div class="section-head">
+              <span>② Products, Fixed Rates & Editable Add-ons</span>
+              <span class="badge badge-vip">${d.cart_items.length} item(s) stacked</span>
+            </div>
+
             <div class="grid-2">
-              <div class="field"><label>Select Category</label><div class="inline-input-btn"><select id="q-category">${categories.map((c) => `<option value="${esc(c)}" ${d.category === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select><button type="button" id="btn-add-cat" class="btn btn-primary btn-sm">+ Category</button></div></div>
-              <div class="field"><label>Preset Product (Auto Rate & Boards)</label><div class="inline-input-btn"><select id="q-product">${catProducts.map((p) => `<option value="${esc(p.name)}" ${d.product_name === p.name ? "selected" : ""}>${esc(p.name)} — ${fmtMoney(p.rate)}</option>`).join("")}${!catProducts.length ? `<option value="${esc(d.category)}">${esc(d.category)} (Custom)</option>` : ""}</select><button type="button" id="btn-add-prod" class="btn btn-primary btn-sm">+ Product</button></div></div>
+              <div class="field"><label>Category</label><div class="inline-input-btn"><select id="q-category">${categories.map((c) => `<option value="${esc(c)}" ${d.category === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select><button type="button" id="btn-add-cat" class="btn btn-outline btn-sm">+ Cat</button></div></div>
+              <div class="field"><label>Preset Product (Auto Rate & Boards)</label><div class="inline-input-btn"><select id="q-product">${catProducts.map((p) => `<option value="${esc(p.name)}" ${d.product_name === p.name ? "selected" : ""}>${esc(p.name)} — ${fmtMoney(p.rate)}</option>`).join("")}${!catProducts.length ? `<option value="${esc(d.category)}">${esc(d.category)} (Custom)</option>` : ""}</select><button type="button" id="btn-add-prod" class="btn btn-outline btn-sm">+ Prod</button></div></div>
             </div>
-            <div class="route-mini">🧵 Production Boards for <strong>${esc(d.product_name)}</strong>: ${activeWf.filter((x) => x !== "Delivered").join(" → ")} <span style="opacity:0.75;">(other boards skipped automatically)</span></div>
+            <div class="route-mini">🧵 Workflow Route for <strong>${esc(d.product_name)}</strong>: ${activeWf.filter((x) => x !== "Delivered").join(" → ")}</div>
 
             <div class="grid-3">
               <div class="field"><label>Quantity</label><input id="q-qty" type="number" min="1" value="${esc(d.qty)}" /></div>
-              <div class="field"><label>Fixed Rate (₹) — editable</label><input id="q-rate" type="number" min="0" value="${esc(d.rate)}" /></div>
-              <div class="field"><label>Item Product Subtotal</label><input type="text" readonly value="${fmtMoney((Number(d.qty) || 1) * (Number(d.rate) || 0))}" style="background:#FAF6EE; font-weight:700;" /></div>
+              <div class="field"><label>Rate (₹) — editable</label><input id="q-rate" type="number" min="0" value="${esc(d.rate)}" /></div>
+              <div class="field"><label>Item Subtotal</label><input type="text" readonly value="${fmtMoney((Number(d.qty) || 1) * (Number(d.rate) || 0))}" style="background:#FAF6EE; font-weight:700;" /></div>
             </div>
 
+            <!-- Minimizable Add-ons, Inline Price/Note Editor & Photos -->
             <div style="border:1px solid var(--gold-border); border-radius:10px; padding:10px 12px; margin-top:8px; background:#FFFDF8;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
                 <div style="font-size:13px; font-weight:700; color:var(--red-dark);">🎨 Add-ons (Pico, Fall, Lining), Color & Photos ${d.selected_addons.length ? `<span class="badge badge-vip" style="margin-left:6px;">${d.selected_addons.length} (${fmtMoney(d.selected_addons.reduce((s, a) => s + Number(a.rate || 0), 0))})</span>` : ""}</div>
@@ -1231,7 +1327,7 @@
                 <div style="margin-top:10px;">
                   <div class="grid-3" style="align-items:end;">
                     <div class="field"><label>Fabric Color</label><div style="display:flex; align-items:center; gap:8px;"><input id="q-color" type="color" value="${esc(d.fabric_color)}" style="width:46px; height:34px; padding:2px;" /><span style="font-size:11.5px; color:var(--muted); font-family:monospace;">${esc(d.fabric_color)}</span></div></div>
-                    <div class="field" style="grid-column: span 2;"><label>Select Preset Add-on</label><div class="inline-input-btn"><select id="q-addon-select"><option value="">-- Choose Add-on --</option>${allAddons.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${fmtMoney(a.rate)})</option>`).join("")}</select><button type="button" id="btn-add-addon-preset" class="btn btn-primary btn-sm">+ New Add-on</button></div></div>
+                    <div class="field" style="grid-column: span 2;"><label>Select Preset Add-on</label><div class="inline-input-btn"><select id="q-addon-select"><option value="">-- Choose Add-on --</option>${allAddons.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${fmtMoney(a.rate)})</option>`).join("")}</select><button type="button" id="btn-add-addon-preset" class="btn btn-primary btn-sm">+ New Preset</button></div></div>
                   </div>
                   <div style="margin:4px 0 9px; display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><span style="font-size:11.5px; color:var(--muted); font-weight:600;">Quick Tap:</span>${allAddons.slice(0, 6).map((a) => `<button type="button" class="pill-btn" data-quick-addon="${esc(a.id)}">+ ${esc(a.name)} (${fmtMoney(a.rate)})</button>`).join("")}</div>
                   <div class="field">
@@ -1243,17 +1339,14 @@
                       ${d.selected_addons.length ? d.selected_addons.map((a, idx) => `
                         <div class="addon-edit-row">
                           <div class="addon-edit-name">✦ ${esc(a.name)}</div>
-                          <div class="addon-price-wrap">
-                            <span>₹</span>
-                            <input type="number" min="0" data-edit-addon-rate="${idx}" value="${esc(a.rate)}" title="Adjust add-on price for this order" />
-                          </div>
-                          <input type="text" class="addon-note-input" data-edit-addon-note="${idx}" value="${esc(a.note || "")}" placeholder="Add note for master (e.g. wide gold piping)..." />
-                          <button type="button" class="btn btn-danger btn-xs" data-rm-addon="${idx}" title="Remove">×</button>
+                          <div class="addon-price-wrap"><span>₹</span><input type="number" min="0" data-edit-addon-rate="${idx}" value="${esc(a.rate)}" /></div>
+                          <input type="text" class="addon-note-input" data-edit-addon-note="${idx}" value="${esc(a.note || "")}" placeholder="Master note (e.g. wide gold piping)..." />
+                          <button type="button" class="btn btn-danger btn-xs" data-rm-addon="${idx}">×</button>
                         </div>
-                      `).join("") : `<div style="border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:12px; color:var(--muted); background:#FFF;">No add-ons picked yet — tap any preset above or add a custom add-on below.</div>`}
+                      `).join("") : `<div style="border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:12px; color:var(--muted); background:#FFF;">No add-ons picked yet — tap a preset above or enter a custom one-time add-on below.</div>`}
                     </div>
                     <div class="custom-addon-bar">
-                      <input id="q-oneoff-name" type="text" placeholder="Custom one-time add-on name..." />
+                      <input id="q-oneoff-name" type="text" placeholder="Custom one-time add-on..." />
                       <input id="q-oneoff-rate" type="number" min="0" placeholder="₹ Price" />
                       <input id="q-oneoff-note" type="text" placeholder="Note for master (optional)..." />
                       <button type="button" id="btn-add-oneoff-addon" class="btn btn-gold btn-xs">+ Add</button>
@@ -1268,8 +1361,8 @@
             </div>
 
             <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:10px; flex-wrap:wrap;">
-              <span style="font-size:12px; color:var(--muted);">Ordering 2+ items? Add this product and stack more into one combined bill.</span>
-              <button type="button" id="btn-push-cart" class="btn btn-gold">➕ Add Product to This Order</button>
+              <span style="font-size:12px; color:var(--muted);">Need multiple items in one combined bill? Add this item and keep stacking.</span>
+              <button type="button" id="btn-push-cart" class="btn btn-gold">➕ Add Product to Order</button>
             </div>
 
             ${d.cart_items.length ? `
@@ -1280,17 +1373,59 @@
             ` : ""}
           </div>
 
-          <div class="card">
-            <div class="section-head"><span>📏 Body Measurements — ${esc(d.category)} (Juvee Standard)</span><div style="display:flex; gap:6px;"><button type="button" id="q-voice-btn" class="btn btn-outline btn-xs voice-btn">🎙️ Voice Note</button><button type="button" id="btn-clear-meas" class="btn btn-outline btn-xs">Clear</button></div></div>
+          <!-- STEP 3: WORK SHOP SLIP OPTIONS & JUVEE BODY MEASUREMENTS -->
+          <div id="sec-step3" class="card">
+            <div class="section-head">
+              <span>③ Workshop Slip Details & Body Measurements (${esc(d.category)})</span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" id="q-voice-btn" class="btn btn-outline btn-xs voice-btn">🎙️ Voice Note</button>
+                <button type="button" id="btn-clear-meas" class="btn btn-outline btn-xs">Clear</button>
+              </div>
+            </div>
+
+            <!-- Collapsible Physical WORK SHOP Checklist (Auto-Fills Master PDF!) -->
+            <div style="border:1px solid var(--gold-border); border-radius:10px; padding:10px 12px; margin-bottom:13px; background:#FFFDF8;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <div style="font-size:13px; font-weight:700; color:var(--red-dark);">
+                  📋 WORK SHOP Slip Checkboxes & Neck/Hands Design Notes
+                  ${checkedWsCount ? `<span class="badge badge-vip" style="margin-left:6px;">${checkedWsCount} ticked</span>` : ""}
+                </div>
+                <button type="button" id="btn-toggle-ws-opts" class="btn btn-outline btn-xs">${d.ws_opts_open ? "− Hide Slip Options" : "＋ Open Slip Checkboxes"}</button>
+              </div>
+              ${d.ws_opts_open ? `
+                <div class="ws-check-grid">
+                  ${wsCheckItems.map((item) => `
+                    <label class="ws-chk-item">
+                      <input type="checkbox" data-ws-chk="${esc(item.key)}" ${wm[item.key] ? "checked" : ""} />
+                      <span>${esc(item.label)}</span>
+                    </label>
+                  `).join("")}
+                </div>
+                <div class="grid-4">
+                  <div class="field"><label>Saree Colour</label><input id="q-ws-scol" value="${esc(wm.saree_colour)}" placeholder="e.g. Maroon Gold" /></div>
+                  <div class="field"><label>Masur Blouse Colour</label><input id="q-ws-mcol" value="${esc(wm.masur_colour)}" placeholder="e.g. Red Silk" /></div>
+                  <div class="field"><label>Model Name</label><input id="q-ws-model" value="${esc(wm.model)}" placeholder="e.g. Anarkali / Boat" /></div>
+                  <div class="field"><label>Other Details</label><input id="q-ws-other" value="${esc(wm.other)}" placeholder="Extra detail..." /></div>
+                </div>
+                <div class="grid-3">
+                  <div class="field" style="margin-bottom:0;"><label>FRONT NECK Sketch/Note</label><textarea id="q-ws-fneck" rows="2" placeholder="e.g. Round 6.5, piping">${esc(wm.front_neck_note)}</textarea></div>
+                  <div class="field" style="margin-bottom:0;"><label>BACK NECK Sketch/Note</label><textarea id="q-ws-bneck" rows="2" placeholder="e.g. Deep U + Dori, Body 12.5">${esc(wm.back_neck_note)}</textarea></div>
+                  <div class="field" style="margin-bottom:0;"><label>HANDS / SLEEVE Note</label><textarea id="q-ws-hands" rows="2" placeholder="e.g. Elbow, 3-4 Frills">${esc(wm.hands_note)}</textarea></div>
+                </div>
+              ` : `<div style="font-size:11.5px; color:var(--muted); margin-top:4px;">Expand to tick Saree in Take, Front/Back Open, Zip, Puff, Frills, and Front/Back Neck & Hands notes for the Master PDF.</div>`}
+            </div>
+
+            <!-- Juvee Body Measurements Grid -->
             <div class="grid-3">${measFields.map((f) => `<div class="field"><label>${esc(tLabel(f.key, f.label))}</label><input type="text" data-q-meas="${esc(f.key)}" value="${esc(d.measurements[f.key] || "")}" placeholder="${esc(f.placeholder || "")}" /></div>`).join("")}</div>
             ${d.category === "Blouse" ? `<div style="margin:6px 0 10px;"><button type="button" id="btn-calc-arm" class="btn btn-outline btn-sm">🧮 Calculate Arm Round</button></div>` : ""}
-            <div class="grid-2"><div class="field"><label>Measurement / Stitching Notes</label><textarea id="q-fit-notes" rows="2">${esc(d.fitting_notes)}</textarea></div><div class="field"><label>Customer Style Preference</label><textarea id="q-style-notes" rows="2">${esc(d.style_notes)}</textarea></div></div>
-            ${pastMeas.length ? `<div style="margin-top:12px; border-top:1px solid var(--border); padding-top:10px;"><div style="font-size:12.5px; font-weight:700; color:var(--red-dark); margin-bottom:6px;">Past Measurements</div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Key Specs</th><th>Load</th></tr></thead><tbody>${pastMeas.slice(0, 5).map((m, idx) => `<tr><td>${esc(m.recorded_at)}</td><td>${esc(m.garment_type)}</td><td style="font-size:11.5px;">${Object.entries(m.specs || {}).filter(([, v]) => v).slice(0, 6).map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join(", ")}</td><td><button type="button" class="btn btn-outline btn-xs" data-load-past="${idx}">Load</button></td></tr>`).join("")}</tbody></table></div></div>` : ""}
+            <div class="grid-2"><div class="field"><label>Master / Stitching Notes</label><textarea id="q-fit-notes" rows="2">${esc(d.fitting_notes)}</textarea></div><div class="field"><label>Customer Permanent Style Preference</label><textarea id="q-style-notes" rows="2">${esc(d.style_notes)}</textarea></div></div>
+            ${pastMeas.length ? `<div style="margin-top:12px; border-top:1px solid var(--border); padding-top:10px;"><div style="font-size:12.5px; font-weight:700; color:var(--red-dark); margin-bottom:6px;">Past Measurements (1-Click Recall)</div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Key Specs</th><th>Load</th></tr></thead><tbody>${pastMeas.slice(0, 5).map((m, idx) => `<tr><td>${esc(m.recorded_at)}</td><td>${esc(m.garment_type)}</td><td style="font-size:11.5px;">${Object.entries(m.specs || {}).filter(([, v]) => v).slice(0, 6).map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join(", ")}</td><td><button type="button" class="btn btn-outline btn-xs" data-load-past="${idx}">Load</button></td></tr>`).join("")}</tbody></table></div></div>` : ""}
           </div>
         </div>
 
+        <!-- STEP 4: STICKY COMBINED BILL, MASTER PDF & INSTANT ACTIONS -->
         <aside class="sticky-billing">
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;"><strong style="font-size:15.5px; color:var(--red-dark);">🧾 Combined Bill</strong><span class="badge badge-vip">${d.cart_items.length || 1} Product${(d.cart_items.length || 1) > 1 ? "s" : ""}</span></div>
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;"><strong style="font-size:15.5px; color:var(--red-dark);">🧾 ④ Combined Bill</strong><span class="badge badge-vip">${d.cart_items.length || 1} Product${(d.cart_items.length || 1) > 1 ? "s" : ""}</span></div>
           ${d.cart_items.length ? `<div style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px 10px; margin-bottom:8px; font-size:12px;">${d.cart_items.map((it, i) => `<div style="display:flex; justify-content:space-between; padding:2px 0;"><span>${i + 1}. ${esc(it.product_name)} ×${it.qty}</span><strong>${fmtMoney(it.item_total)}</strong></div>`).join("")}</div>` : `<div style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:7px 10px; margin-bottom:8px; font-size:12px; color:var(--muted);">Active Draft: <strong>${esc(d.product_name)}</strong> ×${d.qty}</div>`}
           <div class="bill-row"><span>Products Total</span><strong id="b-prod">${fmtMoney(bill.prodTotal)}</strong></div>
           <div class="bill-row"><span>Add-ons Total</span><strong id="b-addons">${fmtMoney(bill.addonsTotal)}</strong></div>
@@ -1308,11 +1443,12 @@
           <div id="b-due-box" class="bill-due-box ${bill.balance <= 0 ? "paid" : ""}"><span>${bill.balance <= 0 ? "Fully Paid ✓" : "Balance Due"}</span><span id="b-balance">${fmtMoney(bill.balance)}</span></div>
           <div style="display:flex; flex-direction:column; gap:8px;">
             <button type="button" id="btn-save-wa" class="btn btn-primary btn-full" style="padding:10.5px;">💬 Save & WhatsApp Bill + Track</button>
-            <button type="button" id="btn-save-print" class="btn btn-gold btn-full" style="padding:10px;">🖨️ Save & Print Master Slip</button>
+            <button type="button" id="btn-save-pdf" class="btn btn-gold btn-full" style="padding:10px;">📄 Save & Download Master PDF</button>
+            <button type="button" id="btn-save-print" class="btn btn-outline btn-full">🖨️ Save & Print Master Slip</button>
             <button type="button" id="btn-save-new" class="btn btn-outline btn-full">➕ Save & Create New Order</button>
             <div class="grid-2">
               <button type="button" id="btn-save-only" class="btn btn-outline btn-sm">💾 Save Only</button>
-              <button type="button" id="btn-print-draft" class="btn btn-outline btn-sm" title="Print measurements & add-ons for Master without saving yet">👁️ Print Draft</button>
+              <button type="button" id="btn-draft-pdf" class="btn btn-outline btn-sm" title="Download Workshop PDF preview before saving">👁️ Draft PDF</button>
             </div>
             <button type="button" id="btn-reset-form" class="btn btn-danger btn-xs btn-full">Clear Form</button>
           </div>
@@ -1343,6 +1479,7 @@
     });
     $("q-name").addEventListener("input", (e) => { d.name = e.target.value; });
     $("q-address").addEventListener("input", (e) => { d.address = e.target.value; });
+    $("q-ws-receby").addEventListener("input", (e) => { wm.ord_rece_by = e.target.value; });
     if ($("q-clear-cust")) $("q-clear-cust").addEventListener("click", () => { d.customer = null; d.phone = ""; d.name = ""; d.address = ""; d.style_notes = ""; d.measurements = {}; render(); });
     $("q-schedule").addEventListener("change", (e) => { d.schedule = e.target.value; const sch = CFG.DELIVERY_SCHEDULES.find((s) => s.id === d.schedule); if (sch) { d.delivery_charge = sch.charge; if (sch.days !== null) d.delivery_date = todayStr(sch.days); } render(); });
     $("q-order-date").addEventListener("change", (e) => { d.order_date = e.target.value; });
@@ -1356,25 +1493,29 @@
     $("btn-add-cat").addEventListener("click", () => openQuickModal("category", null, (name) => { d.category = name; }));
     $("btn-add-prod").addEventListener("click", () => openQuickModal("product", null, (prod) => { d.category = prod.category; d.product_name = prod.name; d.rate = prod.rate; }));
     $("btn-toggle-addons").addEventListener("click", () => { d.addons_minimized = !d.addons_minimized; render(); });
+    $("btn-toggle-ws-opts").addEventListener("click", () => { d.ws_opts_open = !d.ws_opts_open; render(); });
+
+    if (d.ws_opts_open) {
+      el.querySelectorAll("[data-ws-chk]").forEach((chk) => chk.addEventListener("change", () => { wm[chk.getAttribute("data-ws-chk")] = chk.checked; }));
+      $("q-ws-scol").addEventListener("input", (e) => { wm.saree_colour = e.target.value; });
+      $("q-ws-mcol").addEventListener("input", (e) => { wm.masur_colour = e.target.value; });
+      $("q-ws-model").addEventListener("input", (e) => { wm.model = e.target.value; });
+      $("q-ws-other").addEventListener("input", (e) => { wm.other = e.target.value; });
+      $("q-ws-fneck").addEventListener("input", (e) => { wm.front_neck_note = e.target.value; });
+      $("q-ws-bneck").addEventListener("input", (e) => { wm.back_neck_note = e.target.value; });
+      $("q-ws-hands").addEventListener("input", (e) => { wm.hands_note = e.target.value; });
+    }
 
     if (!d.addons_minimized) {
       $("q-color").addEventListener("input", (e) => { d.fabric_color = e.target.value; });
       $("q-addon-select").addEventListener("change", (e) => { const addon = (state.data.addons || []).find((a) => a.id === e.target.value); if (addon) { d.selected_addons.push({ name: addon.name, rate: Number(addon.rate) || 0, note: "" }); render(); } });
       el.querySelectorAll("[data-quick-addon]").forEach((b) => b.addEventListener("click", () => { const addon = (state.data.addons || []).find((a) => a.id === b.getAttribute("data-quick-addon")); if (addon) { d.selected_addons.push({ name: addon.name, rate: Number(addon.rate) || 0, note: "" }); render(); } }));
-      el.querySelectorAll("[data-edit-addon-rate]").forEach((inp) => inp.addEventListener("input", () => {
-        const idx = Number(inp.getAttribute("data-edit-addon-rate"));
-        if (d.selected_addons[idx]) { d.selected_addons[idx].rate = Number(inp.value) || 0; refreshBillingUI(); }
-      }));
-      el.querySelectorAll("[data-edit-addon-note]").forEach((inp) => inp.addEventListener("input", () => {
-        const idx = Number(inp.getAttribute("data-edit-addon-note"));
-        if (d.selected_addons[idx]) d.selected_addons[idx].note = inp.value;
-      }));
+      el.querySelectorAll("[data-edit-addon-rate]").forEach((inp) => inp.addEventListener("input", () => { const idx = Number(inp.getAttribute("data-edit-addon-rate")); if (d.selected_addons[idx]) { d.selected_addons[idx].rate = Number(inp.value) || 0; refreshBillingUI(); } }));
+      el.querySelectorAll("[data-edit-addon-note]").forEach((inp) => inp.addEventListener("input", () => { const idx = Number(inp.getAttribute("data-edit-addon-note")); if (d.selected_addons[idx]) d.selected_addons[idx].note = inp.value; }));
       $("btn-add-oneoff-addon").addEventListener("click", () => {
-        const nm = $("q-oneoff-name").value.trim();
-        if (!nm) return showToast("Enter a custom add-on name first.");
+        const nm = $("q-oneoff-name").value.trim(); if (!nm) return showToast("Enter a custom add-on name first.");
         d.selected_addons.push({ name: nm, rate: Number($("q-oneoff-rate").value) || 0, note: $("q-oneoff-note").value.trim() });
-        render();
-        showToast(`Added "${nm}" to this order!`);
+        render(); showToast(`Added "${nm}" to this order!`);
       });
       el.querySelectorAll("[data-rm-addon]").forEach((b) => b.addEventListener("click", () => { d.selected_addons.splice(Number(b.getAttribute("data-rm-addon")), 1); render(); }));
       $("btn-add-addon-preset").addEventListener("click", () => openQuickModal("addon", null, (addon) => { d.selected_addons.push({ name: addon.name, rate: Number(addon.rate) || 0, note: "" }); }));
@@ -1411,15 +1552,26 @@
     $("q-advance").addEventListener("input", (e) => { d.advance_paid = Number(e.target.value) || 0; refreshBillingUI(); });
     $("q-pay-method").addEventListener("change", (e) => { d.payment_method = e.target.value; });
 
+    function buildDraftOrderObject() {
+      const items = d.cart_items.length ? [...d.cart_items] : [{ item_no: `${previewOrderCode}-1`, category: d.category, product_name: d.product_name, qty: Number(d.qty) || 1, rate: Number(d.rate) || 0, fabric_color: d.fabric_color, addons: [...d.selected_addons], addons_total: d.selected_addons.reduce((s, a) => s + (Number(a.rate) || 0), 0), item_total: (Number(d.qty) || 1) * (Number(d.rate) || 0) + d.selected_addons.reduce((s, a) => s + (Number(a.rate) || 0), 0), notes: d.item_notes }];
+      return {
+        id: previewOrderCode, customer_name: d.name.trim() || "Walk-In Customer", customer_phone: d.phone,
+        garment_type: items[0].category || d.category,
+        garment_title: items.length === 1 ? `${items[0].product_name}${items[0].qty > 1 ? " ×" + items[0].qty : ""}` : `${items[0].product_name} + ${items.length - 1} more`,
+        items, workflow_stages: activeWf, order_date: d.order_date, delivery_date: d.delivery_date, due_time: d.due_time,
+        measurements: { ...d.measurements }, workshop_meta: { ...wm }, fitting_notes: d.fitting_notes.trim()
+      };
+    }
+
     function submitDraft(mode) {
       const cleanPhone = String(d.phone || "").replace(/\D/g, "").slice(-10);
       if (cleanPhone.length < 10 || !d.name.trim()) return showToast("Enter a valid 10-digit phone number and customer name.");
-      const items = d.cart_items.length ? [...d.cart_items] : [{ item_no: `${previewOrderCode}-1`, category: d.category, product_name: d.product_name, qty: Number(d.qty) || 1, rate: Number(d.rate) || 0, fabric_color: d.fabric_color, addons: [...d.selected_addons], addons_total: d.selected_addons.reduce((s, a) => s + (Number(a.rate) || 0), 0), item_total: (Number(d.qty) || 1) * (Number(d.rate) || 0) + d.selected_addons.reduce((s, a) => s + (Number(a.rate) || 0), 0), notes: d.item_notes }];
+      const draftObj = buildDraftOrderObject();
       const b = calcDraftBilling();
-      const garmentSummary = items.length === 1 ? `${items[0].product_name}${items[0].qty > 1 ? " ×" + items[0].qty : ""}` : `${items[0].product_name} + ${items.length - 1} more`;
       const saved = API.createOrderOptimistic(state.data, {
         customer_phone: cleanPhone, customer_name: d.name.trim(), customer_address: d.address.trim(), customer_style_notes: d.style_notes.trim(),
-        garment_type: items[0].category || d.category, garment_title: garmentSummary, items, measurements: { ...d.measurements },
+        garment_type: draftObj.garment_type, garment_title: draftObj.garment_title, items: draftObj.items,
+        measurements: draftObj.measurements, workshop_meta: draftObj.workshop_meta,
         fitting_notes: d.fitting_notes.trim(), photos: [...d.photos], order_date: d.order_date,
         delivery_schedule: (CFG.DELIVERY_SCHEDULES.find((s) => s.id === d.schedule) || {}).label || "Custom Date",
         delivery_date: d.delivery_date, due_time: d.due_time, delivery_charge: b.delivery, discount_type: d.discount_type,
@@ -1427,41 +1579,20 @@
         total_amount: b.netTotal, advance_paid: b.advance, payment_method: d.payment_method
       }, state.session, (err) => showToast("Sync queued: " + err.message));
       state.draft = makeFreshDraft();
-      showToast(`Order ${saved.id} saved with custom workflow!`);
+      showToast(`Order ${saved.id} saved!`);
       if (mode === "wa") { window.open(buildWhatsAppLink(saved.customer_phone, orderBillMessage(saved)), "_blank"); setView("dashboard"); }
+      else if (mode === "pdf") { setView("dashboard"); setTimeout(() => downloadMasterWorkshopPDF(saved), 150); }
       else if (mode === "print") { setView("dashboard"); setTimeout(() => printJobSlip(saved.id), 180); }
       else if (mode === "new") render();
       else setView("dashboard");
     }
 
-    function printCurrentDraftSlip() {
-      const items = d.cart_items.length ? [...d.cart_items] : [{
-        item_no: `${previewOrderCode}-1`, category: d.category, product_name: d.product_name,
-        qty: Number(d.qty) || 1, rate: Number(d.rate) || 0, fabric_color: d.fabric_color,
-        addons: [...d.selected_addons], notes: d.item_notes
-      }];
-      const draftOrder = {
-        id: previewOrderCode + " (DRAFT)",
-        customer_name: d.name.trim() || "Walk-In Customer",
-        customer_phone: d.phone,
-        garment_type: items[0].category || d.category,
-        garment_title: items.length === 1 ? `${items[0].product_name} ×${items[0].qty}` : `${items[0].product_name} + ${items.length - 1} more`,
-        items,
-        workflow_stages: activeWf,
-        order_date: d.order_date,
-        delivery_date: d.delivery_date,
-        due_time: d.due_time,
-        measurements: { ...d.measurements },
-        fitting_notes: d.fitting_notes.trim()
-      };
-      printOrderSlipObject(draftOrder, []);
-    }
-
     $("btn-save-wa").addEventListener("click", () => submitDraft("wa"));
+    $("btn-save-pdf").addEventListener("click", () => submitDraft("pdf"));
     $("btn-save-print").addEventListener("click", () => submitDraft("print"));
     $("btn-save-new").addEventListener("click", () => submitDraft("new"));
     $("btn-save-only").addEventListener("click", () => submitDraft("only"));
-    $("btn-print-draft").addEventListener("click", printCurrentDraftSlip);
+    $("btn-draft-pdf").addEventListener("click", () => downloadMasterWorkshopPDF(buildDraftOrderObject()));
     $("btn-reset-form").addEventListener("click", () => { state.draft = makeFreshDraft(); render(); });
   }
 
@@ -1504,7 +1635,7 @@
           ${o.ready_approval === "pending" && isStaffDesk() ? `<button class="btn btn-success btn-sm" id="edit-review-ready-btn">📸 Review & Accept Ready</button>` : ""}
           <button class="btn btn-gold btn-sm" id="edit-copy-track">🔗 Share Track Link</button>
           <a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${trackUrl}">👁️ Preview Tracker</a>
-          <button class="btn btn-outline btn-sm" id="edit-print-slip">🖨️ Tailor Slip</button>
+          <button class="btn btn-gold btn-sm" id="edit-pdf-slip">📄 Master PDF</button><button class="btn btn-outline btn-sm" id="edit-print-slip">🖨️ Print Slip</button>
           ${isStaffDesk() ? `<button class="btn btn-outline btn-sm" id="edit-print-inv">🧾 Invoice</button>` : ""}
           <button class="btn btn-primary btn-sm" id="edit-save-btn">✓ Save Changes</button>
         </div>
@@ -1588,6 +1719,7 @@
     $("back-dash-btn").addEventListener("click", () => setView("dashboard"));
     if ($("edit-review-ready-btn")) $("edit-review-ready-btn").addEventListener("click", () => openReviewReadyModal(o.id));
     $("edit-copy-track").addEventListener("click", () => copyTrackingLink(o.id));
+    $("edit-pdf-slip").addEventListener("click", () => downloadOrderMasterPDF(o.id));
     $("edit-print-slip").addEventListener("click", () => printJobSlip(o.id));
     if ($("edit-print-inv")) $("edit-print-inv").addEventListener("click", () => printCustomerInvoice(o.id));
     $("tab-edit-meas").addEventListener("click", () => { state.editTab = "edit"; render(); });
@@ -1866,7 +1998,7 @@
               ? `✅ Present: <strong>${st.daysPresent}</strong> / ${st.totalDaysInMonth} days • ❌ Absent: ${st.daysAbsent}<br />Daily Rate: ${fmtMoney(Math.round(st.dailyRate))}/day`
               : s.pay_type === "hourly"
                 ? `📅 ${st.daysPresent} day(s) • <strong>${st.totalHours} net hrs</strong>${st.pendingSlots ? ` • <span style="color:var(--amber);">${st.pendingSlots} pending review</span>` : ""}`
-                : `✂️ Cut: ${st.cutJobs.length} • 🧵 Stitch: ${st.stitchJobs.length}`;
+                : `✂️ Cut: ${st.cutJobs.length} • 🧵 Stitch: ${st.stitchJobs.length}${st.netManual ? ` • 💰 Adj: ${st.netManual >= 0 ? "+" : "−"}${fmtMoney(Math.abs(st.netManual))}` : ""}`;
 
             return `
               <div class="kpi-card clickable" data-open-emp="${esc(s.id)}">
@@ -1917,6 +2049,69 @@
   }
 
   // 7B. EMPLOYEE PROFILE (MONTHLY TICK-BOX CALENDAR FOR DESKERS/HELPERS + HOURLY REVIEW SLOTS FOR MASTERS + WORK HISTORY)
+  function openEditWorkerAdjustmentModal(emp, existing = null) {
+    const isEdit = Boolean(existing);
+    $("quick-modal-title").textContent = isEdit ? `Edit Money Entry — ${emp.name}` : `Add Manual Money / Advance — ${emp.name}`;
+    $("quick-modal-body").innerHTML = `
+      <form id="qm-adj-form">
+        <div class="grid-2">
+          <div class="field">
+            <label>Entry Type *</label>
+            <select id="wad-type">
+              <option value="add" ${(!existing || existing.type !== "deduct") ? "selected" : ""}>➕ Add Money / Extra Wage / Bonus</option>
+              <option value="deduct" ${existing && existing.type === "deduct" ? "selected" : ""}>➖ Deduct / Cash Advance Paid</option>
+            </select>
+          </div>
+          <div class="field"><label>Date *</label><input id="wad-date" type="date" required value="${esc(existing ? existing.date : todayStr(0))}" /></div>
+        </div>
+        <div class="field"><label>Amount (₹) *</label><input id="wad-amt" type="number" min="1" required value="${esc(existing ? existing.amount : "")}" placeholder="e.g. 500" /></div>
+        <div class="field"><label>Reason / Work Note *</label><input id="wad-note" type="text" required value="${esc(existing ? existing.note : "")}" placeholder="e.g. Maggam work KAL-1008, Extra stitching, Cash advance" /></div>
+        <button type="submit" class="btn btn-primary btn-full" style="margin-top:8px;">${isEdit ? "Update Entry" : "Save Money Entry"}</button>
+      </form>
+    `;
+    $("quick-modal").classList.add("open");
+    $("qm-adj-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      API.saveWorkerAdjustmentOptimistic(state.data, {
+        id: existing ? existing.id : undefined,
+        employee_id: emp.id, employee_name: emp.name,
+        date: $("wad-date").value, type: $("wad-type").value,
+        amount: Number($("wad-amt").value) || 0, note: $("wad-note").value.trim()
+      }, state.session, (err) => showToast("Sync queued: " + err.message));
+      $("quick-modal").classList.remove("open");
+      render();
+      showToast(isEdit ? "Money entry updated!" : "Money entry added to worker ledger!");
+    });
+  }
+
+  function openEditOrderWageModal(order, emp) {
+    const resolved = API.resolveOrderWages(order, state.data.products || []);
+    $("quick-modal-title").textContent = `Edit Piece Wage — ${order.id}`;
+    $("quick-modal-body").innerHTML = `
+      <div style="background:var(--gold-soft); border:1px solid var(--gold-border); border-radius:9px; padding:9px 11px; margin-bottom:12px; font-size:12.5px;">
+        <strong>${esc(order.garment_title)}</strong> • Customer: ${esc(order.customer_name)}<br />
+        <span style="color:var(--muted);">Assigned Employee: <strong>${esc(emp.name)}</strong></span>
+      </div>
+      <form id="qm-ordwage-form">
+        <div class="grid-2">
+          <div class="field"><label>Cutting Piece Wage (₹)</label><input id="ow-cut" type="number" min="0" value="${esc(resolved.cutting)}" /></div>
+          <div class="field"><label>Stitching Piece Wage (₹)</label><input id="ow-stitch" type="number" min="0" value="${esc(resolved.stitching)}" /></div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" style="margin-top:8px;">Update Order Piece Wage</button>
+      </form>
+    `;
+    $("quick-modal").classList.add("open");
+    $("qm-ordwage-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      API.updateOrderPieceWageOptimistic(state.data, {
+        order_id: order.id, cutting_wage_total: Number($("ow-cut").value) || 0, stitching_wage_total: Number($("ow-stitch").value) || 0
+      }, state.session, (err) => showToast("Sync queued: " + err.message));
+      $("quick-modal").classList.remove("open");
+      render();
+      showToast(`Updated piece wage for ${order.id}!`);
+    });
+  }
+
   function renderEmployeeProfile(el) {
     const emp = (state.data.staff || []).find((s) => s.id === state.selectedEmpId);
     if (!emp) return setView("employees");
@@ -1924,12 +2119,12 @@
     const monthSet = new Set([currentMonthKey()]);
     (state.data.attendance || []).forEach((a) => { if (a.date && a.date.length >= 7) monthSet.add(a.date.slice(0, 7)); });
     (state.data.orders || []).forEach((o) => { const d = o.order_date || o.created_at; if (d && d.length >= 7) monthSet.add(d.slice(0, 7)); });
+    (state.data.worker_adjustments || []).forEach((w) => { if (w.date && w.date.length >= 7) monthSet.add(w.date.slice(0, 7)); });
     const monthOptions = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
 
     const stats = getEmployeeStats(emp, state.empProfileMonth);
     const today = todayStr(0);
 
-    // Build all calendar days for selected month (used for Monthly Salaried Tick-Box Attendance!)
     const [yr, mo] = state.empProfileMonth.split("-").map(Number);
     const monthDays = [];
     for (let day = 1; day <= stats.totalDaysInMonth; day++) {
@@ -1942,7 +2137,7 @@
       <div class="card-header">
         <div>
           <button class="btn btn-outline btn-xs" id="back-emp-btn" style="margin-bottom:6px;">← All Employees</button>
-          <h2 style="font-size:21px; font-weight:800; color:var(--red-dark);">${esc(emp.name)} — Monthly Report & Attendance</h2>
+          <h2 style="font-size:21px; font-weight:800; color:var(--red-dark);">${esc(emp.name)} — Monthly Report & Wages</h2>
           <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">
             <span class="badge badge-vip">${esc(emp.role)}</span>
             ${emp.pay_type === "monthly" ? `<span class="badge badge-monthly" style="margin-left:5px;">Monthly Package: ${fmtMoney(emp.monthly_salary)}/mo</span>` : ""}
@@ -1952,30 +2147,75 @@
         </div>
         <div style="display:flex; gap:7px; align-items:center; flex-wrap:wrap;">
           <select id="emp-month-select" class="btn btn-outline btn-sm">${monthOptions.map((m) => `<option value="${esc(m)}" ${m === state.empProfileMonth ? "selected" : ""}>${esc(formatMonthLabel(m))}</option>`).join("")}</select>
+          ${isOwner() ? `<button class="btn btn-gold btn-sm" id="emp-add-money-btn">💰 + Add / Deduct Money</button>` : ""}
           ${isOwner() && emp.pay_type === "hourly" ? `<button class="btn btn-outline btn-sm" id="emp-log-shift-btn">+ Log Shift</button>` : ""}
           ${isOwner() ? `<button class="btn btn-outline btn-sm" id="emp-edit-profile-btn">✏️ Edit Pay/Role</button>` : ""}
           <button class="btn btn-primary btn-sm" id="emp-print-report-btn">🖨️ Print Monthly Report</button>
         </div>
       </div>
 
-      <!-- MONTHLY SUMMARY CARDS (Present Days, Absent Days, Pro-Rata / Hourly / Piece Wage) -->
+      <!-- MONTHLY SUMMARY CARDS -->
       <div class="kpi-grid">
         ${emp.pay_type === "monthly" ? `
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Days Present</span><span>✅</span></div><div class="kpi-value" style="color:var(--success);">${stats.daysPresent} / ${stats.totalDaysInMonth}</div><div class="kpi-sub">Ticked present in ${esc(formatMonthLabel(state.empProfileMonth))}</div></div>
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Days Absent</span><span>❌</span></div><div class="kpi-value" style="color:var(--danger);">${stats.daysAbsent}</div><div class="kpi-sub">Out of ${stats.daysElapsed} elapsed day(s)</div></div>
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Daily Pro-Rata Rate</span><span>📅</span></div><div class="kpi-value">${fmtMoney(Math.round(stats.dailyRate))}</div><div class="kpi-sub">${fmtMoney(emp.monthly_salary)} ÷ ${stats.totalDaysInMonth} days</div></div>
-          ${isOwner() || state.session.id === emp.id ? `<div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Calculated Monthly Pay</span><span>💰</span></div><div class="kpi-value" style="color:var(--success);">${fmtMoney(stats.totalEarned)}</div><div class="kpi-sub">${stats.daysPresent} days × ${fmtMoney(Math.round(stats.dailyRate))}/day</div></div>` : ""}
+          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Days Present</span><span>✅</span></div><div class="kpi-value" style="color:var(--success);">${stats.daysPresent} / ${stats.totalDaysInMonth}</div><div class="kpi-sub">Absent so far: <strong>${stats.daysAbsent}</strong> day(s)</div></div>
+          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Pro-Rata Base Pay</span><span>📅</span></div><div class="kpi-value">${fmtMoney(stats.baseEarned)}</div><div class="kpi-sub">${stats.daysPresent} days × ${fmtMoney(Math.round(stats.dailyRate))}/day</div></div>
         ` : emp.pay_type === "hourly" ? `
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Days Present</span><span>✅</span></div><div class="kpi-value" style="color:var(--success);">${stats.daysPresent}</div><div class="kpi-sub">Absent so far: <strong>${stats.daysAbsent}</strong> day(s)</div></div>
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Approved Net Hours</span><span>⏱️</span></div><div class="kpi-value">${stats.totalHours} hrs</div><div class="kpi-sub">${stats.pendingSlots ? `${stats.pendingSlots} shift slot(s) pending review` : "All shifts reviewed"}</div></div>
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Orders Handled</span><span>✂️</span></div><div class="kpi-value">${stats.assignedOrders.length}</div><div class="kpi-sub">Cut: ${stats.cutJobs.length} • Stitch: ${stats.stitchJobs.length}</div></div>
-          ${isOwner() || state.session.id === emp.id ? `<div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Monthly Hourly Wage</span><span>💰</span></div><div class="kpi-value" style="color:var(--success);">${fmtMoney(stats.totalEarned)}</div><div class="kpi-sub">Rate: ${fmtMoney(emp.hourly_rate)}/hr</div></div>` : ""}
+          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Days Present / Hours</span><span>⏱️</span></div><div class="kpi-value">${stats.totalHours} hrs</div><div class="kpi-sub">Present: ${stats.daysPresent}d • Absent: ${stats.daysAbsent}d</div></div>
+          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Base Hourly Wage</span><span>✂️</span></div><div class="kpi-value">${fmtMoney(stats.baseEarned)}</div><div class="kpi-sub">Rate: ${fmtMoney(emp.hourly_rate)}/hr</div></div>
         ` : `
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Garments Completed</span><span>🧵</span></div><div class="kpi-value">${stats.assignedOrders.length}</div><div class="kpi-sub">In ${esc(formatMonthLabel(state.empProfileMonth))}</div></div>
-          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Stitching Jobs</span><span>✂️</span></div><div class="kpi-value">${stats.stitchJobs.length}</div><div class="kpi-sub">Cutting Jobs: ${stats.cutJobs.length}</div></div>
-          ${isOwner() ? `<div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Monthly Piece Wage</span><span>💰</span></div><div class="kpi-value" style="color:var(--success);">${fmtMoney(stats.totalEarned)}</div><div class="kpi-sub">Auto-calculated from preset rates</div></div>` : ""}
+          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Garments Completed</span><span>🧵</span></div><div class="kpi-value">${stats.assignedOrders.length}</div><div class="kpi-sub">Stitching: <strong>${stats.stitchJobs.length}</strong> • Cutting: <strong>${stats.cutJobs.length}</strong></div></div>
+          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Auto Piece-Rate Wage</span><span>✂️</span></div><div class="kpi-value">${fmtMoney(stats.baseEarned)}</div><div class="kpi-sub">From preset wage chart</div></div>
         `}
+        ${isOwner() || state.session.id === emp.id ? `
+          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Manual Money / Advances</span><span>🧾</span></div><div class="kpi-value" style="color:${stats.netManual >= 0 ? "var(--info)" : "var(--danger)"};">${stats.netManual >= 0 ? "+" : "−"}${fmtMoney(Math.abs(stats.netManual))}</div><div class="kpi-sub">Added: +${fmtMoney(stats.manualAdded)} • Deducted: −${fmtMoney(stats.manualDeducted)}</div></div>
+          <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Net Monthly Payable</span><span>💰</span></div><div class="kpi-value" style="color:var(--success);">${fmtMoney(stats.totalEarned)}</div><div class="kpi-sub">Base + Manual − Advances</div></div>
+        ` : ""}
       </div>
+
+      <!-- NEW: EDITABLE MANUAL MONEY ADD / ADVANCE LEDGER (ALL WORKERS!) -->
+      ${isOwner() || stats.adjustments.length ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>💰 Manual Money Additions, Bonuses & Advances (${esc(formatMonthLabel(state.empProfileMonth))})</h3>
+              <p style="font-size:12px; color:var(--muted);">Add extra piece money (e.g., Maggam work, overtime, bonus) or record cash advances — fully editable anytime.</p>
+            </div>
+          </div>
+          ${isOwner() ? `
+            <form id="inline-money-form" class="grid-4" style="align-items:end; background:var(--gold-soft); border:1px solid var(--gold-border); border-radius:10px; padding:10px 12px; margin-bottom:12px;">
+              <div class="field" style="margin-bottom:0;">
+                <label>Type</label>
+                <select id="im-type">
+                  <option value="add">➕ Add Money / Credit</option>
+                  <option value="deduct">➖ Advance / Deduct</option>
+                </select>
+              </div>
+              <div class="field" style="margin-bottom:0;"><label>Amount (₹) *</label><input id="im-amt" type="number" min="1" required placeholder="e.g. 500" /></div>
+              <div class="field" style="margin-bottom:0;"><label>Note / Work Reason *</label><input id="im-note" type="text" required placeholder="e.g. Maggam blouse, Advance" /></div>
+              <div style="display:flex; gap:6px;">
+                <input id="im-date" type="date" value="${todayStr(0)}" style="width:128px; padding:7.5px 8px; border:1px solid var(--border); border-radius:8px; font-size:12px;" />
+                <button type="submit" class="btn btn-primary btn-sm" style="flex:1;">+ Save</button>
+              </div>
+            </form>
+          ` : ""}
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date</th><th>Type</th><th>Note / Reason</th><th>Amount</th>${isOwner() ? "<th>Actions</th>" : ""}</tr></thead>
+              <tbody>
+                ${stats.adjustments.length ? stats.adjustments.map((w) => `
+                  <tr>
+                    <td><strong>${esc(w.date)}</strong></td>
+                    <td><span class="badge ${w.type === "deduct" ? "adj-badge-deduct" : "adj-badge-add"}">${w.type === "deduct" ? "− Advance / Deduct" : "+ Added Money"}</span></td>
+                    <td>${esc(w.note || "-")}</td>
+                    <td><strong style="color:${w.type === "deduct" ? "var(--danger)" : "var(--success)"};">${w.type === "deduct" ? "−" : "+"}${fmtMoney(w.amount)}</strong></td>
+                    ${isOwner() ? `<td><div style="display:flex; gap:5px;"><button class="btn btn-outline btn-xs" data-edit-wad="${esc(w.id)}">✏️ Edit</button><button class="btn btn-danger btn-xs" data-del-wad="${esc(w.id)}">✕</button></div></td>` : ""}
+                  </tr>
+                `).join("") : `<tr><td colspan="5" style="text-align:center; padding:14px; color:var(--muted);">No manual money entries or advances recorded in ${esc(formatMonthLabel(state.empProfileMonth))}.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ""}
 
       <!-- MONTHLY SALARIED EMPLOYEES: OWNER DAILY TICK-BOX ATTENDANCE GRID -->
       ${emp.pay_type === "monthly" ? `
@@ -1983,22 +2223,14 @@
           <div class="card-header">
             <div>
               <h3>☑️ Daily Attendance Tick-Box — ${esc(formatMonthLabel(state.empProfileMonth))}</h3>
-              <p style="font-size:12px; color:var(--muted);">Tick box = <strong>Present</strong> • Unticked = <strong>Absent</strong>. Monthly salary (${fmtMoney(emp.monthly_salary)}) updates pro-rata automatically.</p>
+              <p style="font-size:12px; color:var(--muted);">Tick = <strong>Present</strong> • Untick = <strong>Absent</strong>. Monthly salary (${fmtMoney(emp.monthly_salary)}) updates pro-rata automatically.</p>
             </div>
-            ${isOwner() ? `
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button class="btn btn-success btn-xs" id="btn-tick-today">✓ Mark Today Present</button>
-                <button class="btn btn-outline btn-xs" id="btn-tick-elapsed">✓ Tick All Past Days</button>
-              </div>
-            ` : ""}
+            ${isOwner() ? `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-success btn-xs" id="btn-tick-today">✓ Mark Today Present</button><button class="btn btn-outline btn-xs" id="btn-tick-elapsed">✓ Tick All Past Days</button></div>` : ""}
           </div>
           <div class="tick-cal-grid">
             ${monthDays.map((d) => `
               <label class="tick-day-card ${d.isPresent ? "present" : ""} ${d.isToday ? "today" : ""} ${d.isFuture ? "future" : ""}">
-                <div>
-                  <div style="font-weight:800; font-size:13px;">${d.day} ${esc(formatMonthLabel(state.empProfileMonth).split(" ")[0])}</div>
-                  <div style="font-size:11px; opacity:0.8;">${esc(d.wd)} • ${d.isPresent ? "Present" : (d.isFuture ? "Upcoming" : "Absent")}</div>
-                </div>
+                <div><div style="font-weight:800; font-size:13px;">${d.day} ${esc(formatMonthLabel(state.empProfileMonth).split(" ")[0])}</div><div style="font-size:11px; opacity:0.8;">${esc(d.wd)} • ${d.isPresent ? "Present" : (d.isFuture ? "Upcoming" : "Absent")}</div></div>
                 <input type="checkbox" data-tick-date="${esc(d.dateStr)}" ${d.isPresent ? "checked" : ""} ${!isOwner() ? "disabled" : ""} />
               </label>
             `).join("")}
@@ -2006,51 +2238,28 @@
         </div>
       ` : ""}
 
-      <!-- HOURLY MASTERS: NON-BLOCKING CHECK-IN / CHECK-OUT SLOTS & OWNER REVIEW TABLE -->
+      <!-- HOURLY MASTERS: CHECK-IN / CHECK-OUT SLOTS -->
       ${emp.pay_type === "hourly" ? `
         <div class="card">
           <div class="card-header">
             <h3>🕒 Daily Check-In / Check-Out Slots — ${esc(formatMonthLabel(state.empProfileMonth))}</h3>
-            <span style="font-size:12px; color:var(--muted);">Master can check in & out freely; Owner reviews slots anytime (Gross − ${emp.lunch_break_mins}m lunch = Net hrs)</span>
+            <span style="font-size:12px; color:var(--muted);">Gross − ${emp.lunch_break_mins}m lunch = Net hrs</span>
           </div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>Date</th><th>Check-In</th><th>Check-Out</th><th>Gross</th><th>Lunch</th><th>Net Hours</th><th>Status</th>${isOwner() ? "<th>Wage</th><th>Actions</th>" : ""}</tr></thead>
               <tbody>
                 ${stats.attendance.length ? stats.attendance.map((a) => {
-                  const stBadge = a.status === "completed" ? `<span class="badge pay-Paid">Approved ✓</span>`
-                    : a.status === "checked_in" ? `<span class="badge badge-hourly">Working Now</span>`
-                    : a.status === "rejected" ? `<span class="badge pay-Unpaid">Rejected</span>`
-                    : `<span class="badge badge-pending">Slot For Review</span>`;
-                  return `
-                    <tr>
-                      <td><strong>${esc(a.date)}</strong></td>
-                      <td>${esc(API.formatTime12(a.check_in))}</td>
-                      <td>${a.check_out ? esc(API.formatTime12(a.check_out)) : "-"}</td>
-                      <td>${a.gross_hours ? `${a.gross_hours}h` : "-"}</td>
-                      <td>${a.check_out ? `${a.lunch_mins}m` : "-"}</td>
-                      <td><strong style="color:var(--red-dark);">${a.net_hours ? `${a.net_hours} hrs` : "-"}</strong></td>
-                      <td>${stBadge}</td>
-                      ${isOwner() ? `
-                        <td><strong>${fmtMoney(a.wage_earned)}</strong></td>
-                        <td>
-                          <div style="display:flex; gap:5px;">
-                            ${a.status === "pending_review" ? `<button class="btn btn-success btn-xs" data-quick-accept-slot="${esc(a.id)}">✓ Accept</button>` : ""}
-                            <button class="btn btn-outline btn-xs" data-edit-att="${esc(a.id)}">✏️</button>
-                            <button class="btn btn-danger btn-xs" data-del-att="${esc(a.id)}">✕</button>
-                          </div>
-                        </td>
-                      ` : ""}
-                    </tr>
-                  `;
-                }).join("") : `<tr><td colspan="9" style="text-align:center; padding:18px; color:var(--muted);">No check-in/out shifts logged in ${esc(formatMonthLabel(state.empProfileMonth))}.</td></tr>`}
+                  const stBadge = a.status === "completed" ? `<span class="badge pay-Paid">Approved ✓</span>` : a.status === "checked_in" ? `<span class="badge badge-hourly">Working Now</span>` : a.status === "rejected" ? `<span class="badge pay-Unpaid">Rejected</span>` : `<span class="badge badge-pending">Slot For Review</span>`;
+                  return `<tr><td><strong>${esc(a.date)}</strong></td><td>${esc(API.formatTime12(a.check_in))}</td><td>${a.check_out ? esc(API.formatTime12(a.check_out)) : "-"}</td><td>${a.gross_hours ? `${a.gross_hours}h` : "-"}</td><td>${a.check_out ? `${a.lunch_mins}m` : "-"}</td><td><strong style="color:var(--red-dark);">${a.net_hours ? `${a.net_hours} hrs` : "-"}</strong></td><td>${stBadge}</td>${isOwner() ? `<td><strong>${fmtMoney(a.wage_earned)}</strong></td><td><div style="display:flex; gap:5px;">${a.status === "pending_review" ? `<button class="btn btn-success btn-xs" data-quick-accept-slot="${esc(a.id)}">✓ Accept</button>` : ""}<button class="btn btn-outline btn-xs" data-edit-att="${esc(a.id)}">✏️</button><button class="btn btn-danger btn-xs" data-del-att="${esc(a.id)}">✕</button></div></td>` : ""}</tr>`;
+                }).join("") : `<tr><td colspan="9" style="text-align:center; padding:18px; color:var(--muted);">No shifts logged in ${esc(formatMonthLabel(state.empProfileMonth))}.</td></tr>`}
               </tbody>
             </table>
           </div>
         </div>
       ` : ""}
 
-      <!-- PREVIOUS WORKINGS / ASSIGNED ORDERS -->
+      <!-- PREVIOUS WORKINGS / ASSIGNED ORDERS (WITH FIXED FUZZY PIECE WAGE + INLINE EDIT!) -->
       <div class="card">
         <div class="card-header"><h3>👗 Previous Workings & Assigned Orders (${stats.assignedOrders.length} in ${esc(formatMonthLabel(state.empProfileMonth))})</h3></div>
         <div class="table-wrap">
@@ -2059,10 +2268,10 @@
             <tbody>
               ${stats.assignedOrders.length ? stats.assignedOrders.map((o) => {
                 const stList = [];
-                if (o.cutting_master === emp.name) stList.push("Cutting");
-                if (o.stitching_master === emp.name) stList.push("Stitching");
                 Object.entries(o.stage_assignments || {}).forEach(([k, v]) => { if (v === emp.name && !stList.includes(k)) stList.push(k); });
-                const pieceW = (o.cutting_master === emp.name ? Number(o.cutting_wage_total || 0) : 0) + (o.stitching_master === emp.name ? Number(o.stitching_wage_total || 0) : 0);
+                if (o.cutting_master === emp.name && !stList.some(API.isCutStage)) stList.push("Cutting");
+                if (o.stitching_master === emp.name && !stList.some(API.isStitchStage)) stList.push("Stitching");
+                const pieceW = getOrderPieceWageForEmp(o, emp.name);
                 return `
                   <tr>
                     <td><button class="btn btn-outline btn-xs" data-open-ord="${esc(o.id)}"><strong>${esc(o.id)}</strong></button></td>
@@ -2072,7 +2281,7 @@
                     <td><span class="badge ${stageBadgeClass(o.stage)}">${esc(o.stage)}</span></td>
                     <td>${esc(o.delivery_date)}</td>
                     <td>${o.finished_photo ? `<img src="${o.finished_photo}" data-zoom="${o.finished_photo}" style="width:40px; height:40px; object-fit:cover; border-radius:6px; border:1px solid var(--gold); cursor:pointer;" />` : "-"}</td>
-                    ${isOwner() && emp.pay_type === "piece_rate" ? `<td><strong>${fmtMoney(pieceW)}</strong></td>` : ""}
+                    ${isOwner() && emp.pay_type === "piece_rate" ? `<td><div style="display:flex; align-items:center; gap:6px;"><strong style="color:var(--success);">${fmtMoney(pieceW)}</strong><button class="btn btn-outline btn-xs" data-edit-ord-wage="${esc(o.id)}" title="Edit Piece Wage for This Order">✏️</button></div></td>` : ""}
                   </tr>
                 `;
               }).join("") : `<tr><td colspan="8" style="text-align:center; padding:18px; color:var(--muted);">No workshop orders assigned in ${esc(formatMonthLabel(state.empProfileMonth))}.</td></tr>`}
@@ -2085,35 +2294,46 @@
     bindLightbox(el);
     $("back-emp-btn").addEventListener("click", () => setView("employees"));
     $("emp-month-select").addEventListener("change", (e) => { state.empProfileMonth = e.target.value; render(); });
+    if ($("emp-add-money-btn")) $("emp-add-money-btn").addEventListener("click", () => openEditWorkerAdjustmentModal(emp, null));
     if ($("emp-log-shift-btn")) $("emp-log-shift-btn").addEventListener("click", () => openHourlySlotReviewModal(null, emp));
     if ($("emp-edit-profile-btn")) $("emp-edit-profile-btn").addEventListener("click", () => openQuickModal("employee", emp));
     $("emp-print-report-btn").addEventListener("click", () => printEmployeeMonthlyReport(emp, state.empProfileMonth, stats));
 
-    // Monthly Tick-Box Listeners
-    el.querySelectorAll("[data-tick-date]").forEach((chk) => {
-      chk.addEventListener("change", () => {
-        const dt = chk.getAttribute("data-tick-date");
-        API.toggleMonthlyDayAttendanceOptimistic(state.data, { employee: emp, date: dt, isPresent: chk.checked }, state.session);
+    if ($("inline-money-form")) {
+      $("inline-money-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        API.saveWorkerAdjustmentOptimistic(state.data, {
+          employee_id: emp.id, employee_name: emp.name,
+          date: $("im-date").value || todayStr(0), type: $("im-type").value,
+          amount: Number($("im-amt").value) || 0, note: $("im-note").value.trim()
+        }, state.session, (err) => showToast("Sync queued: " + err.message));
         render();
-        showToast(`${emp.name} marked ${chk.checked ? "Present ✓" : "Absent"} on ${dt}`);
+        showToast("Money entry saved!");
       });
-    });
-    if ($("btn-tick-today")) $("btn-tick-today").addEventListener("click", () => {
-      API.toggleMonthlyDayAttendanceOptimistic(state.data, { employee: emp, date: todayStr(0), isPresent: true }, state.session);
-      render(); showToast(`${emp.name} marked Present today!`);
-    });
-    if ($("btn-tick-elapsed")) $("btn-tick-elapsed").addEventListener("click", () => {
-      monthDays.filter((d) => !d.isFuture && !d.isPresent).forEach((d) => {
-        API.toggleMonthlyDayAttendanceOptimistic(state.data, { employee: emp, date: d.dateStr, isPresent: true }, state.session);
-      });
-      render(); showToast(`Marked all past days in ${formatMonthLabel(state.empProfileMonth)} as Present!`);
-    });
-
-    // Hourly Slot Listeners
-    el.querySelectorAll("[data-quick-accept-slot]").forEach((b) => b.addEventListener("click", () => {
-      API.saveAttendanceOptimistic(state.data, { id: b.getAttribute("data-quick-accept-slot"), status: "completed" }, state.session);
-      render(); showToast("Shift slot approved!");
+    }
+    el.querySelectorAll("[data-edit-wad]").forEach((b) => b.addEventListener("click", () => {
+      const wad = (state.data.worker_adjustments || []).find((x) => x.id === b.getAttribute("data-edit-wad"));
+      if (wad) openEditWorkerAdjustmentModal(emp, wad);
     }));
+    el.querySelectorAll("[data-del-wad]").forEach((b) => b.addEventListener("click", () => {
+      API.deleteWorkerAdjustmentOptimistic(state.data, b.getAttribute("data-del-wad"), state.session);
+      render(); showToast("Entry removed");
+    }));
+    el.querySelectorAll("[data-edit-ord-wage]").forEach((b) => b.addEventListener("click", () => {
+      const ord = (state.data.orders || []).find((x) => x.id === b.getAttribute("data-edit-ord-wage"));
+      if (ord) openEditOrderWageModal(ord, emp);
+    }));
+
+    el.querySelectorAll("[data-tick-date]").forEach((chk) => chk.addEventListener("change", () => {
+      API.toggleMonthlyDayAttendanceOptimistic(state.data, { employee: emp, date: chk.getAttribute("data-tick-date"), isPresent: chk.checked }, state.session);
+      render(); showToast(`${emp.name} marked ${chk.checked ? "Present ✓" : "Absent"}`);
+    }));
+    if ($("btn-tick-today")) $("btn-tick-today").addEventListener("click", () => { API.toggleMonthlyDayAttendanceOptimistic(state.data, { employee: emp, date: todayStr(0), isPresent: true }, state.session); render(); showToast(`${emp.name} marked Present today!`); });
+    if ($("btn-tick-elapsed")) $("btn-tick-elapsed").addEventListener("click", () => {
+      monthDays.filter((d) => !d.isFuture && !d.isPresent).forEach((d) => API.toggleMonthlyDayAttendanceOptimistic(state.data, { employee: emp, date: d.dateStr, isPresent: true }, state.session));
+      render(); showToast(`Marked all past days Present!`);
+    });
+    el.querySelectorAll("[data-quick-accept-slot]").forEach((b) => b.addEventListener("click", () => { API.saveAttendanceOptimistic(state.data, { id: b.getAttribute("data-quick-accept-slot"), status: "completed" }, state.session); render(); showToast("Shift approved!"); }));
     el.querySelectorAll("[data-edit-att]").forEach((b) => b.addEventListener("click", () => openHourlySlotReviewModal(b.getAttribute("data-edit-att"))));
     el.querySelectorAll("[data-del-att]").forEach((b) => b.addEventListener("click", () => { API.deleteAttendanceOptimistic(state.data, b.getAttribute("data-del-att"), state.session); render(); showToast("Shift removed"); }));
     el.querySelectorAll("[data-open-ord]").forEach((b) => b.addEventListener("click", () => openOrderEditor(b.getAttribute("data-open-ord"))));
@@ -2219,68 +2439,387 @@
     root.querySelectorAll("[data-zoom]").forEach((img) => img.addEventListener("click", () => { $("lightbox-img").src = img.getAttribute("data-zoom"); $("lightbox-modal").classList.add("open"); }));
   }
 
+  function extractWorkshopData(o) {
+    const m = o.measurements || {};
+    const wm = o.workshop_meta || {};
+    const items = (o.items && o.items.length) ? o.items : [{ product_name: o.garment_title || o.garment_type, category: o.garment_type, qty: 1, addons: [], notes: "" }];
+    const addonsSummary = items.flatMap((it) => (it.addons || []).map((a) => a.name + (a.note ? " (" + a.note + ")" : ""))).join(", ");
+    const itemNotes = items.map((it) => it.notes).filter(Boolean).join("; ");
+
+    // Detect assigned names across standard & fuzzy custom boards
+    let masName = o.cutting_master || "";
+    let stitchBy = o.stitching_master || "";
+    let maggamWor = "";
+    Object.entries(o.stage_assignments || {}).forEach(([st, who]) => {
+      if (!who) return;
+      if (!masName && API.isCutStage(st)) masName = who;
+      if (!stitchBy && API.isStitchStage(st)) stitchBy = who;
+      if (!maggamWor && API.isMaggamStage(st)) maggamWor = who;
+    });
+
+    // Auto-check boxes if matching add-on was selected even if user left checkbox unticked!
+    const allText = (addonsSummary + " " + (o.garment_title || "") + " " + (o.fitting_notes || "")).toLowerCase();
+    const chk = (key, regex) => Boolean(wm[key] || (regex && regex.test(allText)));
+
+    return {
+      orderNo: String(o.id || "").replace(" (DRAFT)", ""),
+      ordReceBy: wm.ord_rece_by || (state.session ? state.session.name : ""),
+      masName, stitchBy, maggamWor,
+      customerName: o.customer_name || "",
+      deliveryDate: o.delivery_date || "",
+      sareeInTake: chk("saree_in_take", /fall|pico|saree/i),
+      sareeColour: wm.saree_colour || "",
+      masurBlouse: chk("masur_blouse", null),
+      masurColour: wm.masur_colour || "",
+      pipingSelf: chk("piping_self", /piping/i),
+      other: wm.other || addonsSummary || itemNotes || "",
+      frontOpen: chk("front_open", /front\s*(open|hook)/i),
+      backOpen: chk("back_open", /back\s*(open|hook)/i),
+      sideZip: chk("side_zip", /zip/i),
+      cupSize: chk("cup_size", /pad|cup/i),
+      dori: chk("dori", /dori|tassel|latkan/i),
+      model: wm.model || o.garment_title || "",
+      short: chk("short", /short\s*sleeve/i),
+      elbow: chk("elbow", /elbow/i),
+      middle: chk("middle", /middle/i),
+      threeFour: chk("three_four", /3\/4|three\s*fourth/i),
+      full: chk("full", /full\s*sleeve/i),
+      frills34: chk("frills_34", /frill/i),
+      smallPuff: chk("small_puff", /small\s*puff/i),
+      bahubaliPuff: chk("bahubali_puff", /bahubali/i),
+      whatsapp: chk("whatsapp", null),
+      photo: Boolean(wm.photo || (o.photos && o.photos.length > 0)),
+      measRows: [
+        [
+          { l: "Blouse Length:", v: m.height || "" },
+          { l: "Chest :", v: m.center_chest || "" },
+          { l: "Cuts :", v: m.slit_open || "" }
+        ],
+        [
+          { l: "Shoulder :", v: m.full_shoulder || "" },
+          { l: "Waist :", v: m.waist || m.skirt_waist || "" },
+          { l: "Hip :", v: m.hip || "" }
+        ],
+        [
+          { l: "Back Deep :", v: m.back_neck_height || "" },
+          { l: "Sleev Length :", v: m.sleeve_length || "" },
+          { l: "Chudi Length :", v: m.chudi_length || m.skirt_length || "" }
+        ],
+        [
+          { l: "Front Deep :", v: m.front_neck_height || "" },
+          { l: "Sleev Loose :", v: m.sleeve_round || "" },
+          { l: "Chudi Loose :", v: m.chudi_loose || "" }
+        ],
+        [
+          { l: "Dot Point :", v: m.bust_point_center || "" },
+          { l: "Mid Sleev Loose :", v: m.mid_sleeve_loose || "" },
+          { l: "Bottom Length:", v: m.bottom_length || "" }
+        ],
+        [
+          { l: "Upper Chest :", v: m.upper_chest || "" },
+          { l: "Armhole :", v: m.armhole || m.arm_round || "" },
+          { l: "Bottom Loose :", v: m.mohri || "" }
+        ]
+      ],
+      frontNeckNote: wm.front_neck_note || (m.front_neck_height ? `Depth: ${m.front_neck_height}"` : ""),
+      backNeckNote: wm.back_neck_note || (o.fitting_notes || ""),
+      handsNote: wm.hands_note || itemNotes || "",
+      itemsText: items.map((it, i) => `${i + 1}. ${it.product_name} x${it.qty || 1}${it.addons && it.addons.length ? " [" + it.addons.map((a) => a.name + (a.note ? ":" + a.note : "")).join(", ") + "]" : ""}`).join("  |  ")
+    };
+  }
+
+  // REAL VECTOR PDF GENERATOR — Exact Match to Kalanjali's Physical WORK SHOP Sheet (image_7053b3.jpg)!
+  function downloadMasterWorkshopPDF(o) {
+    if (!o) return;
+    const jspdfLib = window.jspdf && window.jspdf.jsPDF;
+    if (!jspdfLib) {
+      showToast("Opening Print-to-PDF view (select 'Save as PDF')...");
+      printOrderSlipObject(o, []);
+      return;
+    }
+
+    const w = extractWorkshopData(o);
+    const doc = new jspdfLib({ orientation: "portrait", unit: "mm", format: "a5" }); // Crisp A5 workshop sheet (148 x 210 mm)
+    const PW = 148, PH = 210, M = 8;
+
+    // Outer Rounded Border Frame
+    doc.setDrawColor(40, 40, 40);
+    doc.setLineWidth(0.6);
+    doc.roundedRect(M, M, PW - M * 2, PH - M * 2, 4, 4);
+
+    // Header: No [ID] | WORK SHOP | Due Date
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(30, 30, 30);
+    doc.text("No", M + 4, M + 9);
+    doc.setFontSize(12);
+    doc.setTextColor(185, 28, 28);
+    doc.text(w.orderNo, M + 11, M + 9);
+
+    doc.setFontSize(14);
+    doc.setTextColor(25, 25, 25);
+    doc.text("WORK SHOP", PW / 2, M + 9, { align: "center" });
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.2);
+    doc.setTextColor(90, 90, 90);
+    doc.text(`Due: ${w.deliveryDate || "-"}`, PW - M - 4, M + 8.5, { align: "right" });
+
+    // Helper for dotted underlined field
+    const drawDottedLine = (x1, x2, y) => {
+      doc.setDrawColor(100, 100, 100);
+      doc.setLineWidth(0.25);
+      doc.setLineDashPattern([0.7, 1.1], 0);
+      doc.line(x1, y, x2, y);
+      doc.setLineDashPattern([], 0);
+    };
+    const drawCheckBox = (x, y, checked) => {
+      doc.setDrawColor(35, 35, 35);
+      doc.setLineWidth(0.4);
+      doc.rect(x, y - 3.6, 4.4, 4.2);
+      if (checked) {
+        doc.setDrawColor(126, 22, 30);
+        doc.setLineWidth(0.65);
+        doc.line(x + 0.8, y - 1.5, x + 1.9, y - 0.3);
+        doc.line(x + 1.9, y - 0.3, x + 3.8, y - 3.0);
+      }
+    };
+
+    // Row 1 & 2: Ord Rece By / Mas Name / Stitch By / Maggam Wor
+    let y = M + 17;
+    doc.setTextColor(25, 25, 25);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+
+    doc.text("Ord Rece By :", M + 4, y);
+    drawDottedLine(M + 26, M + 68, y + 0.8);
+    doc.setFont("helvetica", "bold");
+    doc.text(String(w.ordReceBy || "").slice(0, 22), M + 27, y - 0.3);
+
+    doc.setFont("helvetica", "normal");
+    doc.text("Mas Name :", M + 70, y);
+    drawDottedLine(M + 90, PW - M - 4, y + 0.8);
+    doc.setFont("helvetica", "bold");
+    doc.text(String(w.masName || "").slice(0, 22), M + 91, y - 0.3);
+
+    y += 7.5;
+    doc.setFont("helvetica", "normal");
+    doc.text("Stitch By :", M + 4, y);
+    drawDottedLine(M + 21, M + 68, y + 0.8);
+    doc.setFont("helvetica", "bold");
+    doc.text(String(w.stitchBy || "").slice(0, 24), M + 22, y - 0.3);
+
+    doc.setFont("helvetica", "normal");
+    doc.text("Maggam Wor :", M + 70, y);
+    drawDottedLine(M + 94, PW - M - 4, y + 0.8);
+    doc.setFont("helvetica", "bold");
+    doc.text(String(w.maggamWor || "").slice(0, 20), M + 95, y - 0.3);
+
+    // 4-Column Checklist Grid (Exact Match to image_7053b3.jpg!)
+    y += 8.5;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.6);
+    const col1 = M + 4, col2 = M + 44, col3 = M + 75, col4 = M + 101;
+    const stepY = 7.4;
+
+    // Line 1
+    doc.text("Saree in Take : Yes", col1, y); drawCheckBox(col1 + 31, y, w.sareeInTake);
+    doc.text("Front Open", col2, y); drawCheckBox(col2 + 21, y, w.frontOpen);
+    doc.text("Short", col3, y); drawCheckBox(col3 + 16, y, w.short);
+    doc.text("3-4 Frills", col4, y); drawCheckBox(PW - M - 8.5, y, w.frills34);
+
+    // Line 2
+    y += stepY;
+    doc.text("Colour", col1, y); drawDottedLine(col1 + 11, col1 + 36, y + 0.7);
+    doc.setFont("helvetica", "bold"); doc.text(String(w.sareeColour).slice(0, 14), col1 + 12, y - 0.2); doc.setFont("helvetica", "normal");
+    doc.text("Back Open", col2, y); drawCheckBox(col2 + 21, y, w.backOpen);
+    doc.text("Elbow", col3, y); drawCheckBox(col3 + 16, y, w.elbow);
+    doc.text("Small Puff", col4, y); drawCheckBox(PW - M - 8.5, y, w.smallPuff);
+
+    // Line 3
+    y += stepY;
+    doc.text("Masur Blouse : Yes", col1, y); drawCheckBox(col1 + 31, y, w.masurBlouse);
+    doc.text("Side Zip", col2, y); drawCheckBox(col2 + 21, y, w.sideZip);
+    doc.text("Middle", col3, y); drawCheckBox(col3 + 16, y, w.middle);
+    doc.text("Bahubali Puff", col4, y); drawCheckBox(PW - M - 8.5, y, w.bahubaliPuff);
+
+    // Line 4
+    y += stepY;
+    doc.text("Colour", col1, y); drawDottedLine(col1 + 11, col1 + 36, y + 0.7);
+    doc.setFont("helvetica", "bold"); doc.text(String(w.masurColour).slice(0, 14), col1 + 12, y - 0.2); doc.setFont("helvetica", "normal");
+    doc.text("Cup Size", col2, y); drawCheckBox(col2 + 21, y, w.cupSize);
+    doc.text("3/4", col3, y); drawCheckBox(col3 + 16, y, w.threeFour);
+    doc.text("Whatsap", col4, y); drawCheckBox(PW - M - 8.5, y, w.whatsapp);
+
+    // Line 5
+    y += stepY;
+    doc.text("Piping Self", col1, y); drawCheckBox(col1 + 31, y, w.pipingSelf);
+    doc.text("Dori", col2, y); drawCheckBox(col2 + 21, y, w.dori);
+    doc.text("Full", col3, y); drawCheckBox(col3 + 16, y, w.full);
+    doc.text("Photo", col4, y); drawCheckBox(PW - M - 8.5, y, w.photo);
+
+    // Line 6: Other & Model
+    y += stepY;
+    doc.text("Other", col1, y); drawDottedLine(col1 + 10, col2 + 6, y + 0.7);
+    doc.setFont("helvetica", "bold"); doc.text(String(w.other).slice(0, 24), col1 + 11, y - 0.2); doc.setFont("helvetica", "normal");
+    doc.text("Model :", col2 + 12, y); drawDottedLine(col2 + 24, PW - M - 4, y + 0.7);
+    doc.setFont("helvetica", "bold"); doc.text(String(w.model).slice(0, 32), col2 + 25, y - 0.2); doc.setFont("helvetica", "normal");
+
+    // 6x3 Body Measurements Table (Exact Lines & Labels from image_7053b3.jpg!)
+    y += 5;
+    const tblX = M, tblW = PW - M * 2, cellW = tblW / 3, rowH = 9.2;
+    doc.setDrawColor(45, 45, 45);
+    doc.setLineWidth(0.35);
+
+    w.measRows.forEach((row, rIdx) => {
+      const ry = y + rIdx * rowH;
+      doc.line(tblX, ry, tblX + tblW, ry);
+      row.forEach((cell, cIdx) => {
+        const cx = tblX + cIdx * cellW + 3;
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.2);
+        doc.setTextColor(40, 40, 40);
+        doc.text(cell.l, cx, ry + 6.2);
+        if (cell.v) {
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(9.5);
+          doc.setTextColor(15, 15, 15);
+          doc.text(String(cell.v).slice(0, 12), cx + 23.5, ry + 6.2);
+        }
+      });
+    });
+    const measEndY = y + w.measRows.length * rowH;
+    doc.line(tblX, measEndY, tblX + tblW, measEndY);
+
+    // Bottom 3 Large Drawing / Note Boxes: FRONT NECK | BACK NECK | HANDS
+    const footerStripH = 12;
+    const sketchEndY = PH - M - footerStripH;
+    doc.setLineWidth(0.4);
+    doc.line(tblX + cellW, measEndY, tblX + cellW, sketchEndY);
+    doc.line(tblX + cellW * 2, measEndY, tblX + cellW * 2, sketchEndY);
+
+    const sketchCols = [
+      { title: "FRONT NECK", text: w.frontNeckNote },
+      { title: "BACK NECK", text: w.backNeckNote },
+      { title: "HANDS", text: w.handsNote }
+    ];
+    sketchCols.forEach((sc, idx) => {
+      const cx = tblX + idx * cellW;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8.5);
+      doc.setTextColor(35, 35, 35);
+      doc.text(sc.title, cx + cellW / 2, measEndY + 5.5, { align: "center" });
+      if (sc.text) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.2);
+        doc.setTextColor(25, 25, 25);
+        const lines = doc.splitTextToSize(String(sc.text), cellW - 6);
+        doc.text(lines.slice(0, 8), cx + 3, measEndY + 11.5);
+      }
+    });
+
+    // Bottom Summary Strip (Customer & Items — NO customer pricing!)
+    doc.setDrawColor(160, 160, 160);
+    doc.setLineWidth(0.25);
+    doc.line(tblX, sketchEndY, tblX + tblW, sketchEndY);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(126, 22, 30);
+    doc.text(`${CFG.BOUTIQUE_NAME}  |  Customer: ${w.customerName}`, tblX + 3, sketchEndY + 4.5);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(60, 60, 60);
+    const itemSummaryLines = doc.splitTextToSize(w.itemsText, tblW - 6);
+    doc.text(itemSummaryLines.slice(0, 2), tblX + 3, sketchEndY + 8.5);
+
+    doc.save(`${w.orderNo}_Workshop_Master_Slip.pdf`);
+    showToast(`Downloaded ${w.orderNo}_Workshop_Master_Slip.pdf!`);
+  }
+
+  function downloadOrderMasterPDF(orderId) {
+    const o = (state.data.orders || []).find((x) => x.id === orderId);
+    if (!o) return;
+    downloadMasterWorkshopPDF(o);
+  }
+
   function printOrderSlipObject(o, alts = []) {
-    const fields = CFG.MEASUREMENT_TEMPLATES[o.garment_type] || CFG.MEASUREMENT_TEMPLATES["Blouse"];
-    const trackCode = String(o.id || "").replace(" (DRAFT)", "");
-    const trackUrl = getTrackingUrl(trackCode);
-    const items = (o.items && o.items.length) ? o.items : [{ product_name: o.garment_title, category: o.garment_type, qty: 1, fabric_color: "#7E161E", addons: [], notes: "" }];
+    const w = extractWorkshopData(o);
+    const box = (val) => `<span class="ws-box-sq">${val ? "✓" : ""}</span>`;
 
     $("print-slip-area").innerHTML = `
-      <div class="slip-box">
-        <div class="slip-head">
-          <div>
-            <div style="font-size:10.5px; letter-spacing:1.2px; text-transform:uppercase; color:#8F6B11; font-weight:700;">MASTER WORKSHOP & MEASUREMENT SHEET</div>
-            <h2 style="margin:2px 0 4px; color:#7E161E; font-family:'Playfair Display',Georgia,serif;">${esc(CFG.BOUTIQUE_NAME)}</h2>
-            <div style="font-size:12.5px;">
-              Order ID: <strong>${esc(o.id)}</strong> &nbsp;|&nbsp;
-              Order Date: <strong>${esc(o.order_date || o.created_at || todayStr(0))}</strong> &nbsp;|&nbsp;
-              Delivery Due: <strong style="color:#7E161E;">${esc(o.delivery_date || "-")}${o.due_time ? " (" + esc(o.due_time) + ")" : ""}</strong>
-            </div>
-            <div style="font-size:11.5px; color:#555; margin-top:3px;">
-              Workflow Boards: <strong>${getOrderWorkflow(o).filter((x) => x !== "Delivered").join(" → ")}</strong>
-            </div>
-          </div>
-          <div style="text-align:center;">
-            <img src="${qrImgUrl(trackUrl)}" style="width:74px; height:74px; border:1px solid #C89E32; padding:2px;" alt="QR" />
-            <div style="font-size:9.5px; color:#666;">${esc(trackCode)}</div>
-          </div>
+      <div class="ws-print-sheet">
+        <div class="ws-print-top">
+          <div class="ws-print-no">No ${esc(w.orderNo)}</div>
+          <div class="ws-print-title">WORK SHOP</div>
+          <div style="font-size:12px; font-weight:700;">Due: ${esc(w.deliveryDate || "-")}</div>
         </div>
 
-        <div style="margin-bottom:10px; font-size:13px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-          <div><strong>Customer:</strong> ${esc(o.customer_name)}</div>
-          <div><strong>Total Items:</strong> ${items.reduce((s, it) => s + (Number(it.qty) || 1), 0)} pc(s)</div>
+        <div class="ws-print-line-row">
+          <div>Ord Rece By : <span class="ws-dotted">${esc(w.ordReceBy)}</span></div>
+          <div>Mas Name : <span class="ws-dotted">${esc(w.masName)}</span></div>
+        </div>
+        <div class="ws-print-line-row">
+          <div>Stitch By : <span class="ws-dotted">${esc(w.stitchBy)}</span></div>
+          <div>Maggam Wor : <span class="ws-dotted">${esc(w.maggamWor)}</span></div>
         </div>
 
-        <div style="margin-bottom:10px;">
-          <div style="font-size:11px; font-weight:800; color:#7E161E; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:5px;">Garments, Colors & Add-ons</div>
-          ${items.map((it, i) => `
-            <div class="slip-item-card">
-              <div style="display:flex; align-items:center; gap:8px;">
-                <span style="display:inline-block; width:14px; height:14px; border-radius:3px; border:1px solid #444; background:${esc(it.fabric_color || "#7E161E")};"></span>
-                <strong>${i + 1}. ${esc(it.product_name)}</strong> (${esc(it.category || o.garment_type)}) × <strong>${it.qty || 1}</strong>
-              </div>
-              ${(it.addons && it.addons.length) ? `
-                <div style="margin-top:4px; padding-left:22px; font-size:12px;">
-                  <strong>Add-ons:</strong> ${it.addons.map((a) => `<span>${esc(a.name)}${a.note ? " [<em>" + esc(a.note) + "</em>]" : ""}</span>`).join(" &nbsp;•&nbsp; ")}
-                </div>
-              ` : ""}
-              ${it.notes ? `<div style="margin-top:3px; padding-left:22px; font-size:12px;"><strong>Item Note:</strong> ${esc(it.notes)}</div>` : ""}
-            </div>
-          `).join("")}
+        <table class="ws-print-opt-table">
+          <tbody>
+            <tr>
+              <td>Saree in Take : Yes ${box(w.sareeInTake)}</td>
+              <td>Front Open ${box(w.frontOpen)}</td>
+              <td>Short ${box(w.short)}</td>
+              <td>3-4 Frills ${box(w.frills34)}</td>
+            </tr>
+            <tr>
+              <td>Colour <span class="ws-dotted" style="min-width:95px;">${esc(w.sareeColour)}</span></td>
+              <td>Back Open ${box(w.backOpen)}</td>
+              <td>Elbow ${box(w.elbow)}</td>
+              <td>Small Puff ${box(w.smallPuff)}</td>
+            </tr>
+            <tr>
+              <td>Masur Blouse : Yes ${box(w.masurBlouse)}</td>
+              <td>Side Zip ${box(w.sideZip)}</td>
+              <td>Middle ${box(w.middle)}</td>
+              <td>Bahubali Puff ${box(w.bahubaliPuff)}</td>
+            </tr>
+            <tr>
+              <td>Colour <span class="ws-dotted" style="min-width:95px;">${esc(w.masurColour)}</span></td>
+              <td>Cup Size ${box(w.cupSize)}</td>
+              <td>3/4 ${box(w.threeFour)}</td>
+              <td>Whatsap ${box(w.whatsapp)}</td>
+            </tr>
+            <tr>
+              <td>Piping Self ${box(w.pipingSelf)}</td>
+              <td>Dori ${box(w.dori)}</td>
+              <td>Full ${box(w.full)}</td>
+              <td>Photo ${box(w.photo)}</td>
+            </tr>
+            <tr>
+              <td colspan="2">Other <span class="ws-dotted" style="min-width:190px;">${esc(w.other)}</span></td>
+              <td colspan="2">Model : <span class="ws-dotted" style="min-width:190px;">${esc(w.model)}</span></td>
+            </tr>
+          </tbody>
+        </table>
+
+        <table class="ws-print-meas-table">
+          <tbody>
+            ${w.measRows.map((row) => `
+              <tr>
+                ${row.map((cell) => `<td>${esc(cell.l)} <strong>${esc(cell.v)}</strong></td>`).join("")}
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+
+        <div class="ws-print-sketch-grid">
+          <div class="ws-print-sketch-col"><div class="ws-print-sketch-head">FRONT NECK</div><div>${esc(w.frontNeckNote)}</div></div>
+          <div class="ws-print-sketch-col"><div class="ws-print-sketch-head">BACK NECK</div><div>${esc(w.backNeckNote)}</div></div>
+          <div class="ws-print-sketch-col"><div class="ws-print-sketch-head">HANDS</div><div>${esc(w.handsNote)}</div></div>
         </div>
 
-        <div style="font-size:11px; font-weight:800; color:#7E161E; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:4px;">Body Measurements (${esc(o.garment_type)})</div>
-        <div class="slip-grid">
-          ${fields.map((f) => `<div class="slip-cell"><strong>${esc(tLabel(f.key, f.label))}:</strong> ${esc((o.measurements && o.measurements[f.key]) || "-")}</div>`).join("")}
-        </div>
-
-        <div style="margin-top:8px; font-size:12.5px;"><strong>Master / Stitching Notes:</strong> ${esc(o.fitting_notes || "-")}</div>
-        ${alts.length ? `<div style="margin-top:6px; font-size:12.5px;"><strong>Alterations / Adjustments:</strong> ${alts.map((a) => esc(a.notes)).join(" | ")}</div>` : ""}
-
-        <div class="slip-signoff">
-          <div>Cutting Master: _______________</div>
-          <div>Stitching Master: _______________</div>
-          <div>Quality Check: _______________</div>
+        <div style="margin-top:8px; padding-top:6px; border-top:1px dashed #888; font-size:11.5px; color:#333;">
+          <strong>${esc(CFG.BOUTIQUE_NAME)}</strong> • Customer: <strong>${esc(w.customerName)}</strong> • Items: ${esc(w.itemsText)}
+          ${alts.length ? `<br /><strong>Adjustments:</strong> ${alts.map((a) => esc(a.notes)).join(" | ")}` : ""}
         </div>
       </div>
     `;
@@ -2336,7 +2875,7 @@
           <div>Days Absent: <strong>${stats.daysAbsent}</strong></div>
           ${emp.pay_type === "hourly" ? `<div>Net Hours: <strong>${stats.totalHours} hrs</strong></div>` : ""}
           ${emp.pay_type === "monthly" ? `<div>Daily Rate: <strong>${fmtMoney(Math.round(stats.dailyRate))}/day</strong></div>` : ""}
-          <div>Total Earned: <strong>${fmtMoney(stats.totalEarned)}</strong></div>
+          <div>Base Pay: <strong>${fmtMoney(stats.baseEarned)}</strong></div><div>Manual / Advances: <strong>${stats.netManual >= 0 ? "+" : "−"}${fmtMoney(Math.abs(stats.netManual))}</strong></div><div>Net Payable: <strong>${fmtMoney(stats.totalEarned)}</strong></div>
         </div>
         ${emp.pay_type === "hourly" ? `
           <table style="width:100%; border-collapse:collapse; font-size:12.5px;">

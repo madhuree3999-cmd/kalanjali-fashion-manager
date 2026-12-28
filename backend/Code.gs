@@ -1,5 +1,5 @@
 // =========================================================================
-// KALANJALI FASHION DESIGNER MANAGEMENT APP — GOOGLE APPS SCRIPT BACKEND v6
+// KALANJALI FASHION DESIGNER MANAGEMENT APP — GOOGLE APPS SCRIPT BACKEND v8.0
 // =========================================================================
 // NEW IN v6:
 //  - Monthly Salary pay structure column (monthly_salary) on Staff sheet
@@ -16,7 +16,7 @@
 //       Version: New version | Execute as: Me | Who has access: Anyone -> Deploy
 
 const PHOTO_FOLDER_NAME = "Kalanjali_Photos";
-const CACHE_KEY_ALL = "kalanjali_all_data_v6";
+const CACHE_KEY_ALL = "kalanjali_all_data_v8";
 
 const DEFAULT_STAGES = [
   { id: "Placed", label: "Placed", locked: true, role_hint: "" },
@@ -34,7 +34,7 @@ const SHEET_SCHEMAS = {
   Measurements: ["id", "customer_id", "garment_type", "specs_json", "fit_notes", "recorded_at"],
   Orders: [
     "id", "customer_id", "customer_name", "customer_phone", "customer_address",
-    "garment_type", "garment_title", "items_json", "workflow_stages_json", "stage_assignments_json",
+    "garment_type", "garment_title", "items_json", "workflow_stages_json", "stage_assignments_json", "workshop_meta_json",
     "measurements_json", "fitting_notes", "photos_json", "cutting_master", "stitching_master",
     "cutting_wage_total", "stitching_wage_total", "stage",
     "ready_approval", "finished_photo", "ready_note", "ready_submitted_by", "ready_submitted_at",
@@ -47,6 +47,7 @@ const SHEET_SCHEMAS = {
   Alterations: ["id", "order_id", "trial_date", "notes", "resolved"],
   Payments: ["id", "order_id", "amount", "method", "note", "paid_at"],
   Expenses: ["id", "date", "category", "description", "amount"],
+  Worker_Ledger: ["id", "employee_id", "employee_name", "date", "type", "amount", "note"],
   Categories: ["name"],
   Products: ["id", "category", "name", "rate", "cutting_wage", "stitching_wage", "workflow_stages_json"],
   Addons: ["id", "name", "rate"],
@@ -135,7 +136,7 @@ function setupDatabase() {
   }
 
   invalidateCache();
-  Logger.log("Kalanjali v6 Database & Drive ready! Folder ID: " + folderId);
+  Logger.log("Kalanjali v8.0 Database & Drive ready! Folder ID: " + folderId);
 }
 
 function invalidateCache() { try { CacheService.getScriptCache().remove(CACHE_KEY_ALL); } catch (e) {} }
@@ -177,7 +178,7 @@ function normPayType(roleStr, payTypeStr) {
 
 function doGet(e) {
   const params = (e && e.parameter) || {}, cb = params.callback || "", action = params.action || "";
-  if (!action || action === "ping") return buildResponse({ ok: true, app: "Kalanjali Fashion Designer Management API v6", status: "Online" }, cb);
+  if (!action || action === "ping") return buildResponse({ ok: true, app: "Kalanjali Fashion Designer Management API v8.0", status: "Online" }, cb);
   if (action === "track" && params.order) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const code = String(params.order).trim().toUpperCase();
@@ -226,6 +227,7 @@ function buildAllPayload(ss) {
       items: safeParse(o.items_json, []),
       workflow_stages: safeParse(o.workflow_stages_json, ["Placed", "Cutting", "Stitching", "Ready", "Delivered"]),
       stage_assignments: safeParse(o.stage_assignments_json, {}),
+      workshop_meta: safeParse(o.workshop_meta_json, {}),
       measurements: safeParse(o.measurements_json, {}),
       fitting_notes: o.fitting_notes || "", photos: safeParse(o.photos_json, []),
       cutting_master: o.cutting_master || "", stitching_master: o.stitching_master || o.assigned_tailor || "",
@@ -258,6 +260,7 @@ function buildAllPayload(ss) {
   }).reverse();
   const payments = readTable(ss, "Payments").map(function(p) { return { id: p.id, order_id: p.order_id, amount: Number(p.amount || 0), method: p.method, note: p.note || "", paid_at: formatDateCell(p.paid_at) }; }).reverse();
   const expenses = readTable(ss, "Expenses").map(function(ex) { return { id: ex.id, date: formatDateCell(ex.date), category: ex.category, description: ex.description, amount: Number(ex.amount || 0) }; }).reverse();
+  const worker_adjustments = readTable(ss, "Worker_Ledger").map(function(w) { return { id: w.id, employee_id: w.employee_id, employee_name: w.employee_name, date: formatDateCell(w.date), type: w.type === "deduct" ? "deduct" : "add", amount: Number(w.amount || 0), note: w.note || "" }; }).reverse();
   const categories = readTable(ss, "Categories").map(function(c) { return String(c.name); }).filter(Boolean);
   const products = readTable(ss, "Products").map(function(p) {
     return {
@@ -268,7 +271,7 @@ function buildAllPayload(ss) {
   });
   const addons = readTable(ss, "Addons").map(function(a) { return { id: a.id, name: a.name, rate: Number(a.rate || 0) }; });
 
-  const payload = { workflow_stages, customers, measurements, orders, attendance, alterations, payments, expenses, categories, products, addons };
+  const payload = { workflow_stages, customers, measurements, orders, attendance, alterations, payments, expenses, worker_adjustments, categories, products, addons };
   try { const str = JSON.stringify(payload); if (str.length < 95000) cache.put(CACHE_KEY_ALL, str, 120); } catch (e) {}
   return payload;
 }
@@ -320,6 +323,7 @@ function processRequest(req) {
           attendance: safeAttendance, alterations: all.alterations,
           payments: isEmp ? [] : all.payments,
           expenses: caller.access_level === "owner" ? all.expenses : [],
+          worker_adjustments: caller.access_level === "owner" ? all.worker_adjustments : all.worker_adjustments.filter(function(w) { return w.employee_id === caller.id || w.employee_name === caller.name; }),
           categories: all.categories, products: all.products, addons: all.addons, staff: safeStaff
         }
       };
@@ -361,6 +365,7 @@ function processRequest(req) {
         items_json: JSON.stringify(payload.items || []),
         workflow_stages_json: JSON.stringify(payload.workflow_stages || ["Placed", "Cutting", "Stitching", "Ready", "Delivered"]),
         stage_assignments_json: JSON.stringify(payload.stage_assignments || {}),
+        workshop_meta_json: JSON.stringify(payload.workshop_meta || {}),
         measurements_json: JSON.stringify(payload.measurements || {}), fitting_notes: payload.fitting_notes || "",
         photos_json: JSON.stringify(payload.photos || []), cutting_master: "", stitching_master: "",
         cutting_wage_total: Number(payload.cutting_wage_total || 0), stitching_wage_total: Number(payload.stitching_wage_total || 0),
@@ -398,7 +403,8 @@ function processRequest(req) {
             customer_address: payload.customer_address || "", garment_title: payload.garment_title,
             measurements_json: newMeas, fitting_notes: payload.fitting_notes || "",
             photos_json: JSON.stringify(payload.photos || []), delivery_date: payload.delivery_date, due_time: payload.due_time || "",
-            workflow_stages_json: payload.workflow_stages ? JSON.stringify(payload.workflow_stages) : undefined
+            workflow_stages_json: payload.workflow_stages ? JSON.stringify(payload.workflow_stages) : undefined,
+            workshop_meta_json: payload.workshop_meta ? JSON.stringify(payload.workshop_meta) : undefined
           };
           const updatedRow = rows[i].slice();
           Object.keys(patch).forEach(function(col) { const idx = headers.indexOf(col); if (idx > -1 && patch[col] !== undefined) updatedRow[idx] = patch[col]; });
@@ -584,6 +590,39 @@ function processRequest(req) {
       invalidateCache(); return { ok: true };
     }
     if (action === "deleteExpense") { if (caller.access_level !== "owner") return { ok: false, error: "Owner access required" }; deleteRowById(ss.getSheetByName("Expenses"), payload.id); invalidateCache(); return { ok: true }; }
+
+    if (action === "saveWorkerAdjustment") {
+      if (caller.access_level !== "owner") return { ok: false, error: "Owner access required" };
+      upsertRowById(ss.getSheetByName("Worker_Ledger"), {
+        id: payload.id || ("WAD-" + Date.now()),
+        employee_id: payload.employee_id || "",
+        employee_name: payload.employee_name || "",
+        date: payload.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd"),
+        type: payload.type === "deduct" ? "deduct" : "add",
+        amount: Number(payload.amount || 0),
+        note: payload.note || ""
+      });
+      invalidateCache(); return { ok: true };
+    }
+    if (action === "deleteWorkerAdjustment") {
+      if (caller.access_level !== "owner") return { ok: false, error: "Owner access required" };
+      deleteRowById(ss.getSheetByName("Worker_Ledger"), payload.id);
+      invalidateCache(); return { ok: true };
+    }
+    if (action === "updateOrderWages") {
+      if (caller.access_level !== "owner") return { ok: false, error: "Owner access required" };
+      const ordSheet = ss.getSheetByName("Orders"), rows = ordSheet.getDataRange().getValues(), h = rows[0];
+      for (let i = 1; i < rows.length; i++) {
+        if (String(rows[i][0]) === String(payload.order_id)) {
+          const r = rows[i].slice();
+          if (payload.cutting_wage_total !== undefined && h.indexOf("cutting_wage_total") > -1) r[h.indexOf("cutting_wage_total")] = Number(payload.cutting_wage_total || 0);
+          if (payload.stitching_wage_total !== undefined && h.indexOf("stitching_wage_total") > -1) r[h.indexOf("stitching_wage_total")] = Number(payload.stitching_wage_total || 0);
+          ordSheet.getRange(i + 1, 1, 1, h.length).setValues([r]);
+          invalidateCache(); return { ok: true };
+        }
+      }
+      return { ok: false, error: "Order not found" };
+    }
 
     return { ok: false, error: "Unknown action: " + action };
   } catch (err) {

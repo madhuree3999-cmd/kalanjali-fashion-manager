@@ -1,5 +1,5 @@
 // ============================================================
-// KALANJALI FASHION DESIGNER MANAGEMENT APP — CONFIGURATION v6
+// KALANJALI FASHION DESIGNER MANAGEMENT APP — CONFIGURATION v8.0
 // ============================================================
 window.KALANJALI_CONFIG = {
   APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwU8OQTRFENMoaa8Ma_WcOv1JE_ccEZZQKLGt6h4I_xOiz5XL99YW1RsNkT-oyO_bLnBA/exec", // Paste deployed Google Apps Script Web App URL (ends in /exec)
@@ -90,7 +90,8 @@ window.KALANJALI_CONFIG = {
       { key: "center_chest", label: "Center Chest" },
       { key: "waist", label: "Waist" },
       { key: "sleeve_length", label: "Sleeve Length" },
-      { key: "sleeve_round", label: "Sleeve Round" },
+      { key: "sleeve_round", label: "Sleeve Round (Loose)" },
+      { key: "mid_sleeve_loose", label: "Mid Sleeve Loose" },
       { key: "arm_round", label: "Arm Round" },
       { key: "shoulder_finishing", label: "Shoulder Finishing" },
       { key: "armhole", label: "Armhole / Deep Arm Round" },
@@ -106,7 +107,8 @@ window.KALANJALI_CONFIG = {
       { key: "waist", label: "Waist" },
       { key: "hip", label: "Hip" },
       { key: "sleeve_length", label: "Sleeve Length" },
-      { key: "sleeve_round", label: "Sleeve Round" },
+      { key: "sleeve_round", label: "Sleeve Round (Loose)" },
+      { key: "mid_sleeve_loose", label: "Mid Sleeve Loose" },
       { key: "arm_round", label: "Arm Round" },
       { key: "front_neck_height", label: "Front Neck Height" },
       { key: "back_neck_height", label: "Back Neck Height" },
@@ -119,8 +121,11 @@ window.KALANJALI_CONFIG = {
       { key: "waist", label: "Waist" },
       { key: "hip", label: "Hip" },
       { key: "sleeve_length", label: "Sleeve Length" },
-      { key: "sleeve_round", label: "Sleeve Round" },
+      { key: "sleeve_round", label: "Sleeve Round (Loose)" },
+      { key: "mid_sleeve_loose", label: "Mid Sleeve Loose" },
       { key: "arm_round", label: "Arm Round" },
+      { key: "chudi_length", label: "Chudi Length" },
+      { key: "chudi_loose", label: "Chudi Loose" },
       { key: "bottom_length", label: "Bottom Length" },
       { key: "thigh", label: "Thigh Round" },
       { key: "knee", label: "Knee Round" },
@@ -137,7 +142,8 @@ window.KALANJALI_CONFIG = {
       { key: "waist", label: "Choli Waist" },
       { key: "bust_point_center", label: "Bust Point Center" },
       { key: "sleeve_length", label: "Sleeve Length" },
-      { key: "sleeve_round", label: "Sleeve Round" },
+      { key: "sleeve_round", label: "Sleeve Round (Loose)" },
+      { key: "mid_sleeve_loose", label: "Mid Sleeve Loose" },
       { key: "arm_round", label: "Arm Round" },
       { key: "front_neck_height", label: "Front Neck Height" },
       { key: "back_neck_height", label: "Back Neck Height" }
@@ -151,7 +157,8 @@ window.KALANJALI_CONFIG = {
       { key: "waist", label: "Waist" },
       { key: "hip", label: "Hip" },
       { key: "sleeve_length", label: "Sleeve Length" },
-      { key: "sleeve_round", label: "Sleeve Round" },
+      { key: "sleeve_round", label: "Sleeve Round (Loose)" },
+      { key: "mid_sleeve_loose", label: "Mid Sleeve Loose" },
       { key: "arm_round", label: "Arm Round" },
       { key: "front_neck_height", label: "Front Neck" },
       { key: "back_neck_height", label: "Back Neck" }
