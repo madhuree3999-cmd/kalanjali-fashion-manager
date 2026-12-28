@@ -46,36 +46,30 @@
       <h1 id="shop-name">Kalanjali Fashion Designer</h1>
       <p>Live Boutique Order Tracking</p>
     </div>
-
     <div class="card">
       <form id="track-form" class="search-row">
         <input id="order-code-input" type="text" placeholder="Enter Order ID (e.g. KAL-1001)" required />
         <button type="submit" class="btn">Track</button>
       </form>
     </div>
-
     <div id="track-result"></div>
   </div>
-
   <script src="js/config.js"></script>
   <script>
     (function() {
       const CFG = window.KALANJALI_CONFIG;
       document.getElementById("shop-name").textContent = CFG.BOUTIQUE_NAME;
-      // Trial removed — directly goes from Stitching to Ready for Delivery after boutique approval
-      const STAGES = [
-        { id: "Placed", label: "Order Confirmed", desc: "Your measurements & fabric have been logged." },
-        { id: "Cutting", label: "Master Cutting", desc: "Fabric is on the cutting table." },
-        { id: "Stitching", label: "Stitching & Craft", desc: "Our master tailor is crafting & finishing your outfit." },
-        { id: "Ready", label: "Ready for Delivery", desc: "Quality checked & pressed — ready for pickup/delivery!" },
-        { id: "Delivered", label: "Delivered", desc: "Order handed over. Thank you!" }
-      ];
-
-      function esc(s) {
-        return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-      }
+      const STAGE_DESC = {
+        Placed: { label: "Order Confirmed", desc: "Your measurements & fabric have been logged." },
+        Cutting: { label: "Master Cutting", desc: "Fabric is on the cutting table." },
+        "Maggam / Work": { label: "Maggam & Embroidery Work", desc: "Intricate handwork & embroidery in progress." },
+        Stitching: { label: "Stitching & Craft", desc: "Our master tailor is crafting your outfit." },
+        "Ironing & Finishing": { label: "Ironing & Finishing", desc: "Final pressing, tassels & finishing touches." },
+        Ready: { label: "Ready for Delivery", desc: "Quality checked & approved — ready for pickup/delivery!" },
+        Delivered: { label: "Delivered", desc: "Order handed over. Thank you!" }
+      };
+      function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
       function fmtMoney(n) { return CFG.CURRENCY + Number(n || 0).toLocaleString("en-IN"); }
-
       function jsonpTrack(apiUrl, code) {
         return new Promise((resolve, reject) => {
           const cb = "__track_cb_" + Date.now();
@@ -88,17 +82,14 @@
           document.head.appendChild(s);
         });
       }
-
       async function lookupOrder(orderId) {
         const out = document.getElementById("track-result");
         const code = String(orderId || "").trim().toUpperCase();
         if (!code) return;
         out.innerHTML = `<div class="card" style="text-align:center; color:var(--muted);">Fetching live status for <strong>${esc(code)}</strong>...</div>`;
-
         const params = new URLSearchParams(window.location.search);
         const rawApi = params.get("api") || localStorage.getItem("kalanjali_api_url_v4") || CFG.APPS_SCRIPT_URL || "";
         const apiUrl = String(rawApi).trim().replace(/\/macros\/u\/\d+\/s\//i, "/macros/s/");
-
         let order = null;
         if (apiUrl.startsWith("https://script.google.com/")) {
           try {
@@ -106,15 +97,11 @@
             const json = await res.json();
             if (json.ok && json.order) order = json.order;
           } catch (e) {
-            try {
-              const jRes = await jsonpTrack(apiUrl, code);
-              if (jRes && jRes.ok && jRes.order) order = jRes.order;
-            } catch (e2) {}
+            try { const jRes = await jsonpTrack(apiUrl, code); if (jRes && jRes.ok && jRes.order) order = jRes.order; } catch (e2) {}
           }
         }
-
         if (!order) {
-          for (const key of ["kalanjali_cloud_cache_v5", "kalanjali_db_v5"]) {
+          for (const key of ["kalanjali_cloud_cache_v6", "kalanjali_db_v6"]) {
             try {
               const raw = localStorage.getItem(key);
               if (!raw) continue;
@@ -124,92 +111,50 @@
             } catch (e) {}
           }
         }
-
         if (!order) {
           out.innerHTML = `<div class="card err">Order <strong>${esc(code)}</strong> was not found. Please check your Order ID or contact ${esc(CFG.BOUTIQUE_NAME)}.</div>`;
           return;
         }
-
+        const orderStages = (Array.isArray(order.workflow_stages) && order.workflow_stages.length) ? order.workflow_stages : ["Placed", "Cutting", "Stitching", "Ready", "Delivered"];
         const displayStage = order.stage === "Trial" ? "Stitching" : order.stage;
-        const stageIdx = Math.max(0, STAGES.findIndex(s => s.id === displayStage));
+        const stageIdx = Math.max(0, orderStages.indexOf(displayStage));
         const stageLabel = displayStage === "Ready" ? "Ready for Delivery" : displayStage;
         const paid = Number(order.balance_due || 0) <= 0;
-        const items = Array.isArray(order.items) && order.items.length
-          ? order.items
-          : [{ product_name: order.garment_title || order.garment_type, qty: 1, addons: [], item_total: order.total_amount }];
-
+        const items = Array.isArray(order.items) && order.items.length ? order.items : [{ product_name: order.garment_title || order.garment_type, qty: 1, addons: [], item_total: order.total_amount }];
         out.innerHTML = `
           <div class="card">
             <div class="order-top">
-              <div>
-                <div style="font-size:11px; color:var(--muted); font-weight:700;">ORDER ID</div>
-                <div style="font-size:20px; font-weight:800; color:var(--red-dark);">${esc(order.id)}</div>
-              </div>
+              <div><div style="font-size:11px; color:var(--muted); font-weight:700;">ORDER ID</div><div style="font-size:20px; font-weight:800; color:var(--red-dark);">${esc(order.id)}</div></div>
               <span class="badge">${esc(stageLabel)}</span>
             </div>
-
             <div style="font-size:14px; margin-bottom:3px;">Namaste <strong>${esc(order.customer_name)}</strong>,</div>
             <div style="font-size:12.5px; color:var(--muted);">Live progress of your bespoke boutique order:</div>
-
             <div class="timeline">
-              ${STAGES.map((st, idx) => `
-                <div class="step ${idx < stageIdx ? "done" : idx === stageIdx ? "current" : ""}">
-                  <div class="step-dot">${idx < stageIdx ? "✓" : idx + 1}</div>
-                  <div>
-                    <div style="font-weight:700; font-size:13.5px;">${st.label}</div>
-                    <div style="font-size:11.5px; opacity:${idx === stageIdx ? "0.92" : "0.75"};">${st.desc}</div>
-                  </div>
-                </div>
-              `).join("")}
+              ${orderStages.map((stId, idx) => {
+                const meta = STAGE_DESC[stId] || { label: stId, desc: "In progress at Kalanjali Studio." };
+                return `<div class="step ${idx < stageIdx ? "done" : idx === stageIdx ? "current" : ""}"><div class="step-dot">${idx < stageIdx ? "✓" : idx + 1}</div><div><div style="font-weight:700; font-size:13.5px;">${esc(meta.label)}</div><div style="font-size:11.5px; opacity:${idx === stageIdx ? "0.92" : "0.75"};">${esc(meta.desc)}</div></div></div>`;
+              }).join("")}
             </div>
-
             <div class="meta-grid">
-              <div class="meta-box">
-                <span>DELIVERY DATE</span>
-                <strong>${esc(order.delivery_date || "-")} ${order.due_time ? "• " + esc(order.due_time) : ""}</strong>
-              </div>
-              <div class="meta-box">
-                <span>PAYMENT STATUS</span>
-                <strong style="color:${paid ? "#157347" : "#C81E1E"};">${paid ? "Fully Paid ✓" : "Balance: " + fmtMoney(order.balance_due)}</strong>
-              </div>
+              <div class="meta-box"><span>DELIVERY DATE</span><strong>${esc(order.delivery_date || "-")} ${order.due_time ? "• " + esc(order.due_time) : ""}</strong></div>
+              <div class="meta-box"><span>PAYMENT STATUS</span><strong style="color:${paid ? "#157347" : "#C81E1E"};">${paid ? "Fully Paid ✓" : "Balance: " + fmtMoney(order.balance_due)}</strong></div>
             </div>
-
             <div style="margin-top:14px;">
               <div style="font-size:11.5px; font-weight:700; color:var(--muted); margin-bottom:4px;">ITEMS IN THIS COMBINED ORDER</div>
-              ${items.map(it => `
-                <div class="item-line">
-                  <div>
-                    <strong>${esc(it.product_name)}</strong> × ${it.qty || 1}
-                    ${(it.addons && it.addons.length) ? `<div style="font-size:11.5px; color:var(--muted);">Add-ons: ${it.addons.map(a => esc(a.name)).join(", ")}</div>` : ""}
-                  </div>
-                  <strong>${fmtMoney(it.item_total)}</strong>
-                </div>
-              `).join("")}
+              ${items.map(it => `<div class="item-line"><div><strong>${esc(it.product_name)}</strong> × ${it.qty || 1}${(it.addons && it.addons.length) ? `<div style="font-size:11.5px; color:var(--muted);">Add-ons: ${it.addons.map(a => esc(a.name)).join(", ")}</div>` : ""}</div><strong>${fmtMoney(it.item_total)}</strong></div>`).join("")}
             </div>
-
-            ${CFG.BOUTIQUE_PHONE ? `
-              <a class="btn btn-wa" target="_blank" rel="noopener" href="https://wa.me/${CFG.WHATSAPP_COUNTRY_CODE}${CFG.BOUTIQUE_PHONE.replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent('Hi ' + CFG.BOUTIQUE_NAME + ', I have a question regarding my Order ' + order.id)}">
-                💬 Message ${esc(CFG.BOUTIQUE_NAME)} on WhatsApp
-              </a>
-            ` : ""}
+            ${CFG.BOUTIQUE_PHONE ? `<a class="btn btn-wa" target="_blank" rel="noopener" href="https://wa.me/${CFG.WHATSAPP_COUNTRY_CODE}${CFG.BOUTIQUE_PHONE.replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent('Hi ' + CFG.BOUTIQUE_NAME + ', I have a question regarding my Order ' + order.id)}">💬 Message ${esc(CFG.BOUTIQUE_NAME)} on WhatsApp</a>` : ""}
           </div>
         `;
       }
-
       document.getElementById("track-form").addEventListener("submit", function(e) {
         e.preventDefault();
         const code = document.getElementById("order-code-input").value.trim().toUpperCase();
-        const url = new URL(window.location.href);
-        url.searchParams.set("order", code);
-        window.history.replaceState({}, "", url.toString());
+        const url = new URL(window.location.href); url.searchParams.set("order", code); window.history.replaceState({}, "", url.toString());
         lookupOrder(code);
       });
-
       const initialCode = new URLSearchParams(window.location.search).get("order");
-      if (initialCode) {
-        document.getElementById("order-code-input").value = initialCode.toUpperCase();
-        lookupOrder(initialCode);
-      }
+      if (initialCode) { document.getElementById("order-code-input").value = initialCode.toUpperCase(); lookupOrder(initialCode); }
     })();
   </script>
 </body>

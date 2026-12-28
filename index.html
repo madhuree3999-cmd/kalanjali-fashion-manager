@@ -13,7 +13,6 @@
 </head>
 <body class="scissor-cursor">
 
-  <!-- Clean PIN Login Screen (No Passwords Displayed) -->
   <div id="login-screen" class="login-screen">
     <div class="login-card">
       <div class="login-logo">K</div>
@@ -31,7 +30,6 @@
     </div>
   </div>
 
-  <!-- Main Workspace -->
   <div id="app-shell" class="app-shell" style="display:none;">
     <aside id="sidebar" class="sidebar">
       <div class="brand-box">
@@ -94,14 +92,13 @@
         </div>
       </header>
 
-      <!-- Employee-Only Daily Check-In / Check-Out Bar -->
+      <!-- Hourly Master Check-In / Check-Out Bar (ONLY visible for Hourly Masters!) -->
       <div id="emp-attendance-bar" class="emp-attendance-bar" style="display:none;"></div>
 
       <main id="page-body" class="page-body"></main>
     </div>
   </div>
 
-  <!-- Master Assignment / Ready Photo Submission Modal -->
   <div id="assign-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
@@ -112,7 +109,6 @@
     </div>
   </div>
 
-  <!-- Delivery & Payment Settlement Modal -->
   <div id="settle-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
@@ -123,7 +119,6 @@
     </div>
   </div>
 
-  <!-- Add / Edit Modal -->
   <div id="quick-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
@@ -134,7 +129,6 @@
     </div>
   </div>
 
-  <!-- Connection Setup & Backup Modal -->
   <div id="settings-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="card-header">
@@ -159,7 +153,6 @@
     </div>
   </div>
 
-  <!-- Photo Lightbox Modal -->
   <div id="lightbox-modal" class="modal-backdrop">
     <div class="modal-box" style="max-width:740px; text-align:center;">
       <div class="card-header">
@@ -170,10 +163,7 @@
     </div>
   </div>
 
-  <!-- Printable Slip / Invoice / Attendance Report -->
   <div id="print-slip-area"></div>
-
-  <!-- Toast -->
   <div id="toast" class="toast"></div>
 
   <script src="js/config.js"></script>

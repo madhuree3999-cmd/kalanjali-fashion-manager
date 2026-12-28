@@ -1,34 +1,41 @@
 // ============================================================
-// KALANJALI FASHION DESIGNER MANAGEMENT APP — CONFIGURATION v5
+// KALANJALI FASHION DESIGNER MANAGEMENT APP — CONFIGURATION v6
 // ============================================================
-// Paste your deployed Google Apps Script Web App URL below (must end in /exec),
-// OR configure it inside the app via "Connection Setup" on the login screen.
-
 window.KALANJALI_CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwU8OQTRFENMoaa8Ma_WcOv1JE_ccEZZQKLGt6h4I_xOiz5XL99YW1RsNkT-oyO_bLnBA/exec", // Example: "https://script.google.com/macros/s/AKfycb.../exec"
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwU8OQTRFENMoaa8Ma_WcOv1JE_ccEZZQKLGt6h4I_xOiz5XL99YW1RsNkT-oyO_bLnBA/exec", // Paste deployed Google Apps Script Web App URL (ends in /exec)
   BOUTIQUE_NAME: "Kalanjali Fashion Designer",
   BOUTIQUE_SUBTITLE: "Bespoke Boutique & Tailoring Studio",
-  BOUTIQUE_PHONE: "", // Optional: 10-digit Owner WhatsApp number for Check-In/Ready notifications & customer tracker
-  BOUTIQUE_ADDRESS: "", // Optional: Shop address printed on invoices & slips
+  BOUTIQUE_PHONE: "", // Optional: 10-digit Owner WhatsApp number
+  BOUTIQUE_ADDRESS: "",
   WHATSAPP_COUNTRY_CODE: "91",
   CURRENCY: "₹",
   DAILY_CAPACITY_LIMIT: 8,
-  DEFAULT_LUNCH_BREAK_MINS: 60, // Standard 1-hour lunch break deducted from daily shift
-  DEFAULT_CUTTING_HOURLY_RATE: 100, // Default ₹/hr for Cutting Masters (editable per employee)
-  AUTO_REFRESH_MS: 30000, // Silent background sync every 30 seconds for live approval alerts
+  DEFAULT_LUNCH_BREAK_MINS: 60,
+  DEFAULT_CUTTING_HOURLY_RATE: 100,
+  DEFAULT_MONTHLY_SALARY: 12000,
+  AUTO_REFRESH_MS: 30000,
 
-  // Trial stage removed: Placed -> Cutting -> Stitching -> Ready -> Delivered
-  STAGES: ["Placed", "Cutting", "Stitching", "Ready", "Delivered"],
+  // Master Production Board Stages (customizable inside Products & Add-ons)
+  DEFAULT_WORKFLOW_STAGES: [
+    { id: "Placed", label: "Placed", locked: true, role_hint: "" },
+    { id: "Cutting", label: "Cutting", locked: false, role_hint: "Cutting" },
+    { id: "Maggam / Work", label: "Maggam / Work", locked: false, role_hint: "Maggam" },
+    { id: "Stitching", label: "Stitching", locked: false, role_hint: "Stitch" },
+    { id: "Ironing & Finishing", label: "Ironing & Finishing", locked: false, role_hint: "Ironing" },
+    { id: "Ready", label: "Ready", locked: true, role_hint: "" },
+    { id: "Delivered", label: "Delivered", locked: true, role_hint: "" }
+  ],
 
   DEFAULT_EMPLOYEE_ROLES: [
     "Owner",
     "Front Desk",
+    "Receptionist",
+    "Helper",
     "Cutting Master",
     "Stitching Master",
     "Tailor",
     "Maggam / Karigar",
-    "Ironing & Finishing",
-    "Helper"
+    "Ironing & Finishing"
   ],
 
   DELIVERY_SCHEDULES: [
@@ -38,30 +45,23 @@ window.KALANJALI_CONFIG = {
     { id: "sameday", label: "Same Day Urgent", days: 0, charge: 300 }
   ],
 
-  DEFAULT_CATEGORIES: [
-    "Blouse",
-    "Kurti",
-    "Salwar",
-    "Lehenga",
-    "Saree Services",
-    "Dress"
-  ],
+  DEFAULT_CATEGORIES: ["Blouse", "Kurti", "Salwar", "Lehenga", "Saree Services", "Dress"],
 
   DEFAULT_PRODUCTS: [
-    { id: "PRD-1", category: "Blouse", name: "4 Dot Blouse", rate: 600, cutting_wage: 80, stitching_wage: 180 },
-    { id: "PRD-2", category: "Blouse", name: "Lining Blouse", rate: 750, cutting_wage: 100, stitching_wage: 220 },
-    { id: "PRD-3", category: "Blouse", name: "Princess Cut Blouse", rate: 900, cutting_wage: 120, stitching_wage: 260 },
-    { id: "PRD-4", category: "Blouse", name: "Boat Neck / Designer Blouse", rate: 1100, cutting_wage: 130, stitching_wage: 320 },
-    { id: "PRD-5", category: "Blouse", name: "Maggam / Bridal Blouse", rate: 2500, cutting_wage: 200, stitching_wage: 600 },
-    { id: "PRD-6", category: "Kurti", name: "Simple Kurti", rate: 550, cutting_wage: 80, stitching_wage: 170 },
-    { id: "PRD-7", category: "Kurti", name: "Lining Kurti", rate: 750, cutting_wage: 100, stitching_wage: 230 },
-    { id: "PRD-8", category: "Kurti", name: "Anarkali Suit", rate: 1600, cutting_wage: 180, stitching_wage: 450 },
-    { id: "PRD-9", category: "Salwar", name: "Salwar Kameez (Normal)", rate: 850, cutting_wage: 110, stitching_wage: 260 },
-    { id: "PRD-10", category: "Salwar", name: "Kurti with Palazzo", rate: 1100, cutting_wage: 130, stitching_wage: 320 },
-    { id: "PRD-11", category: "Lehenga", name: "Lehenga Choli (Standard)", rate: 2500, cutting_wage: 250, stitching_wage: 650 },
-    { id: "PRD-12", category: "Lehenga", name: "Bridal Lehenga Set", rate: 4500, cutting_wage: 400, stitching_wage: 1100 },
-    { id: "PRD-13", category: "Saree Services", name: "Saree Fall & Pico Only", rate: 150, cutting_wage: 0, stitching_wage: 50 },
-    { id: "PRD-14", category: "Dress", name: "Long Gown / Frock", rate: 1500, cutting_wage: 160, stitching_wage: 420 }
+    { id: "PRD-1", category: "Blouse", name: "4 Dot Blouse", rate: 600, cutting_wage: 80, stitching_wage: 180, workflow_stages: ["Placed", "Cutting", "Stitching", "Ready", "Delivered"] },
+    { id: "PRD-2", category: "Blouse", name: "Lining Blouse", rate: 750, cutting_wage: 100, stitching_wage: 220, workflow_stages: ["Placed", "Cutting", "Stitching", "Ready", "Delivered"] },
+    { id: "PRD-3", category: "Blouse", name: "Princess Cut Blouse", rate: 900, cutting_wage: 120, stitching_wage: 260, workflow_stages: ["Placed", "Cutting", "Stitching", "Ready", "Delivered"] },
+    { id: "PRD-4", category: "Blouse", name: "Boat Neck / Designer Blouse", rate: 1100, cutting_wage: 130, stitching_wage: 320, workflow_stages: ["Placed", "Cutting", "Stitching", "Ironing & Finishing", "Ready", "Delivered"] },
+    { id: "PRD-5", category: "Blouse", name: "Maggam / Bridal Blouse", rate: 2500, cutting_wage: 200, stitching_wage: 600, workflow_stages: ["Placed", "Cutting", "Maggam / Work", "Stitching", "Ironing & Finishing", "Ready", "Delivered"] },
+    { id: "PRD-6", category: "Kurti", name: "Simple Kurti", rate: 550, cutting_wage: 80, stitching_wage: 170, workflow_stages: ["Placed", "Cutting", "Stitching", "Ready", "Delivered"] },
+    { id: "PRD-7", category: "Kurti", name: "Lining Kurti", rate: 750, cutting_wage: 100, stitching_wage: 230, workflow_stages: ["Placed", "Cutting", "Stitching", "Ready", "Delivered"] },
+    { id: "PRD-8", category: "Kurti", name: "Anarkali Suit", rate: 1600, cutting_wage: 180, stitching_wage: 450, workflow_stages: ["Placed", "Cutting", "Stitching", "Ironing & Finishing", "Ready", "Delivered"] },
+    { id: "PRD-9", category: "Salwar", name: "Salwar Kameez (Normal)", rate: 850, cutting_wage: 110, stitching_wage: 260, workflow_stages: ["Placed", "Cutting", "Stitching", "Ready", "Delivered"] },
+    { id: "PRD-10", category: "Salwar", name: "Kurti with Palazzo", rate: 1100, cutting_wage: 130, stitching_wage: 320, workflow_stages: ["Placed", "Cutting", "Stitching", "Ready", "Delivered"] },
+    { id: "PRD-11", category: "Lehenga", name: "Lehenga Choli (Standard)", rate: 2500, cutting_wage: 250, stitching_wage: 650, workflow_stages: ["Placed", "Cutting", "Stitching", "Ironing & Finishing", "Ready", "Delivered"] },
+    { id: "PRD-12", category: "Lehenga", name: "Bridal Lehenga Set", rate: 4500, cutting_wage: 400, stitching_wage: 1100, workflow_stages: ["Placed", "Cutting", "Maggam / Work", "Stitching", "Ironing & Finishing", "Ready", "Delivered"] },
+    { id: "PRD-13", category: "Saree Services", name: "Saree Fall & Pico Only", rate: 150, cutting_wage: 0, stitching_wage: 50, workflow_stages: ["Placed", "Stitching", "Ready", "Delivered"] },
+    { id: "PRD-14", category: "Dress", name: "Long Gown / Frock", rate: 1500, cutting_wage: 160, stitching_wage: 420, workflow_stages: ["Placed", "Cutting", "Stitching", "Ready", "Delivered"] }
   ],
 
   DEFAULT_ADDONS: [
